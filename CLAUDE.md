@@ -76,7 +76,7 @@ Always use the `context7` MCP server (resolve the library id, then query docs) *
 
 ## Edge Functions (Deno)
 - Verify the caller's JWT. To act *as the caller*, create the client with the caller's `Authorization` header. Use the service role only for the narrow step that needs it (signing URLs, writing enrollments).
-- Claude API: use the official `@anthropic-ai/sdk` (npm specifier), model `claude-haiku-5-5` for intake, structured outputs via `output_config.format`, and check `stop_reason` before parsing. Re-check current SDK usage with the claude-api skill when implementing.
+- Claude API: use the official `@anthropic-ai/sdk` (npm specifier), model `claude-haiku-5-5` for intake, structured outputs via `output_config.format`, and check `stop_reason` before parsing. Re-check current SDK usage with the anthropic-api-guide skill when implementing.
 
 ## Python worker
 - Python 3.12, type hints everywhere, `ruff` + `mypy --strict`, pytest per stage. Config only through `worker/config.py`.

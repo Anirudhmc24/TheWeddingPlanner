@@ -43,7 +43,7 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 
 ## Phase 3: WhatsApp AI intake + share target
 - [ ] Migration `006_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
-- [ ] `intake-extract` Edge Function: `@anthropic-ai/sdk`, `claude-haiku-5-5`, structured outputs JSON schema (vendor, contacts, items[], taxes, dates, terms, payment schedule, confidence notes), image + PDF document blocks, `stop_reason` check, retries with `attempts`. Load the **claude-api skill** before writing it.
+- [ ] `intake-extract` Edge Function: `@anthropic-ai/sdk`, `claude-haiku-5-5`, structured outputs JSON schema (vendor, contacts, items[], taxes, dates, terms, payment schedule, confidence notes), image + PDF document blocks, `stop_reason` check, retries with `attempts`. Load the **anthropic-api-guide skill** before writing it.
 - [ ] `/hq/intake`: paste box, file upload (hq-files `internal/intake/`), share-inbox drain (`?shared=1`), queue list with Realtime status, review/edit form beside the raw evidence, approve/reject
 - [ ] Tests: schema → form mapping, share-inbox `payloadFromFormData`, fixture-based extraction parsing (no live API calls in CI)
 - **Gate:** standard + manual on an Android phone: WhatsApp → Share → Wedding HQ → intake row → approve → vendor + quote created.
@@ -102,8 +102,8 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [ ] Deploy: Vercel (apps/web), `supabase db push` + functions deploy + secrets, worker on VPS/Fly
 - **Gate:** all of the above green on production URLs.
 
-## Phase 7 — Android APK Packaging (Capacitor)
-> **Numbering:** this heading is as requested, but "Phase 7: Disposable camera + Instax" above already uses that number. Renumber one before starting (e.g. this becomes Phase 13). Depends on Phase 3 (`/hq/intake` and the share-inbox drain); it adds no database changes.
+## Phase 13 — Android APK Packaging (Capacitor)
+> Depends on Phase 3 (`/hq/intake` and the share-inbox drain); it adds no database changes.
 
 Goal: a sideloadable, signed Android `.apk` of **Wedding HQ for the planning team**, with the Android share sheet ("Share → Wedding HQ") feeding `/hq/intake`. Guests are **not** in the APK: `/invite/:token` and `/e/:slug/tv` stay on Vercel and open in the browser.
 
