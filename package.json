@@ -15,8 +15,9 @@
     "test": "npm run test -w @wedding-hq/web",
     "test:db": "node supabase/tests/pglite/rls-check.mjs",
     "verify": "npm run typecheck && npm run test && npm run test:db && npm run build",
-    "db:types": "npx supabase gen types typescript --local --schema public > apps/web/src/types/database.ts",
-    "db:types:remote": "npx supabase gen types typescript --project-id \"$SUPABASE_PROJECT_REF\" --schema public > apps/web/src/types/database.ts"
+    "db:types": "node scripts/gen-db-types.mjs --local",
+    "db:types:remote": "node scripts/gen-db-types.mjs --remote",
+    "db:push": "npx supabase db push --remote"
   },
   "devDependencies": {
     "@electric-sql/pglite": "~0.3.16"

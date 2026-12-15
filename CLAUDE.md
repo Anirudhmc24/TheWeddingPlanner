@@ -30,7 +30,8 @@ services/media-worker/    Python 3.12 FTP(S) ingest + embed API (Docker, VPS/Fly
 | `npm run build` | typecheck + production build (emits sw.js + manifest) |
 | `npm run verify` | all of the above; **must pass before every commit** |
 | `npx supabase start` / `db reset` / `test db` | local stack (Docker) / reapply migrations + seed / pgTAP |
-| `npx supabase gen types typescript --local --schema public > apps/web/src/types/database.ts` | regenerate types (`npm run db:types`) after every migration |
+| `npm run db:types` / `npm run db:types:remote` | regenerate `database.ts` (local stack / linked prod) after every migration |
+| `npm run db:push` | apply pending migrations to the linked production project (CLI v3 defaults to local; never omit `--remote`) |
 | `cd services/media-worker && .venv/Scripts/python -m pytest` | worker tests |
 
 ## TypeScript conventions
