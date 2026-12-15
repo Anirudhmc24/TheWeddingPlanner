@@ -20,7 +20,7 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 
 **Before Phase 1:** ~~owner email~~ ✔ · ~~Supabase project (Mumbai, `fjontfqusdhfksboiglb`)~~ ✔ · ~~anonymous sign-ins + rate limit~~ ✔ · ~~`db push`~~ · install Docker Desktop for `supabase start` / pgTAP.
 
-## Phase 1: HQ auth, tenancy shell, default project ✅ (code) · ⏳ owner sign-in smoke test
+## Phase 1: HQ auth, tenancy shell, default project ✅
 - [x] `src/features/auth/`: email link + 6-digit code and Google sign-in page, session provider, `RequireHqSession` guard that **rejects anonymous sessions**
 - [x] `/hq` index → `rpc('get_default_project')` → redirect; empty state if none
 - [x] Project switcher (org → projects) in `HqLayout` (renders only with 2+ projects); `settings` page (project dates, UPI ID, guest branding, members list)
@@ -29,8 +29,8 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Tests: guard logic (anonymous session → redirected), `paths` additions, role/nav/brand/date/claim/tab logic
 - [x] Pulled forward from Phase 5: `/invite/:token` bootstrap (`signInAnonymously()` → `claim_invite` → `projects.brand_config`, invalid-token fallback), invite shell with bottom tabs + announcement slot, `/e/:slug/tv` shell
 - [x] Migration `003_project_brand_config.sql` (guest-readable, content-only branding) + RLS cases in pglite and pgTAP
-- **Gate:** standard + browser checks (mocked Supabase, 43/43) ✔ · **still manual:** sign in as the owner email on the real project and land on `/hq/p/<id>/overview`.
-- **Dashboard setup needed for the manual gate:** Auth → Google provider; Auth → URL config redirect URLs (`http://localhost:5173/**` and the production origin); Magic Link email template must include `{{ .Token }}` for the 6-digit code.
+- **Gate:** standard + browser checks (mocked Supabase, 43/43) ✔ · owner email sign-in on the real project lands on `/hq/p/<id>/overview` with the Owner badge ✔ (2026-12-16).
+- **Auth setup (done):** custom SMTP via Resend (test sender `onboarding@resend.dev`, which only delivers to the Resend account email), redirect URL `http://localhost:5173/**`, both email templates carry `{{ .Token }}` + link, anonymous sign-ins on. **Before the client/family sign in (Phase 2 gate):** verify a sending domain in Resend and change the Sender email; add the Vercel origin to the redirect URLs at deploy. Google provider intentionally skipped (the button errors until configured).
 
 ## Phase 2: Vendors and quotations (margin isolation)
 - [ ] `src/lib/money.ts` (decimal-safe INR parse/format/sum, GST) + tests
