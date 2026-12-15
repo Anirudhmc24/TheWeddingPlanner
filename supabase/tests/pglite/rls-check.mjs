@@ -51,7 +51,8 @@ const count = async (sql, params = []) => Number((await db.query(sql, params)).r
 const fails = async (sql, params = []) => { try { await db.query(sql, params); return false; } catch { return true; } };
 
 await db.exec(STUBS);
-for (const f of ['supabase/migrations/001_initial_schema.sql', 'supabase/migrations/002_v1_seed.sql', 'supabase/seed.sql']) {
+for (const f of ['supabase/migrations/001_initial_schema.sql', 'supabase/migrations/002_v1_seed.sql',
+                 'supabase/migrations/003_project_brand_config.sql', 'supabase/seed.sql']) {
   try { await db.exec(readFileSync(join(root, f), 'utf8')); console.log(`applied ${f}`); }
   catch (e) { console.error(`FAILED applying ${f}: ${e.message}`); process.exit(1); }
 }
@@ -154,6 +155,39 @@ await as(GUEST_DEV, true, async () => {
 await as(STRANGER, true, async () => {
   ok(await count(`select count(*) n from storage.objects`) === 0, "stranger cannot read another guest's image");
   ok(await count(`select count(*) n from events`) === 0, 'other anonymous user still sees nothing');
+});
+
+// --- brand_config: content-only, guest-readable, internal-write
+const BRAND = JSON.stringify({ couple_names: 'A & B' });
+const updatedRows = async (sql, params = []) => (await db.query(sql, params)).affectedRows;
+await as(OWNER, false, async () => {
+  ok(await updatedRows(`update projects set brand_config = $1::jsonb where id = $2`, [BRAND, P]) === 1,
+    'owner writes projects.brand_config');
+  ok(await fails(`update projects set brand_config = '[]'::jsonb where id = $1`, [P]),
+    'brand_config must be a JSON object');
+});
+await as(GUEST_DEV, true, async () => {
+  ok(await count(`select count(*) n from projects where id = $1 and brand_config ->> 'couple_names' = 'A & B'`, [P]) === 1,
+    'guest reads brand_config of own project');
+  ok(await updatedRows(`update projects set brand_config = '{"x":1}'::jsonb where id = $1`, [P]) === 0,
+    'guest cannot write brand_config');
+});
+await as(STRANGER, true, async () => {
+  ok(await count(`select count(*) n from projects`) === 0, 'unclaimed anonymous user cannot read brand_config');
+});
+await as(CLIENT, false, async () => {
+  ok(await count(`select count(*) n from projects where brand_config ->> 'couple_names' = 'A & B'`) === 1,
+    'client_admin reads brand_config');
+  ok(await updatedRows(`update projects set brand_config = '{"x":1}'::jsonb where id = $1`, [P]) === 0,
+    'client_admin cannot write brand_config');
+});
+await as(ROGUE, true, async () => {
+  ok(await updatedRows(`update projects set brand_config = '{"x":1}'::jsonb where id = $1`, [P]) === 0,
+    'anonymous "owner" cannot write brand_config');
+});
+await as(OWNER, false, async () => {
+  ok(await count(`select count(*) n from projects where id = $1 and brand_config ->> 'couple_names' = 'A & B'`, [P]) === 1,
+    'brand_config unchanged after denied writes');
 });
 
 // --- film quota

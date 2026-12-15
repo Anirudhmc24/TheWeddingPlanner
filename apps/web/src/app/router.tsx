@@ -1,13 +1,23 @@
+import { lazy, Suspense } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { RequireHqSession } from '@/features/auth/RequireHqSession';
+import { InviteBootstrap } from '@/features/invite/InviteBootstrap';
+import { DefaultProjectRedirect } from '@/features/projects/DefaultProjectRedirect';
+import { HqProjectProvider } from '@/features/projects/HqProjectContext';
 import { HqLayout } from './layouts/HqLayout';
+import { HqRoot } from './layouts/HqRoot';
 import { InviteLayout } from './layouts/InviteLayout';
+import { InviteRoot } from './layouts/InviteRoot';
 import { TvLayout } from './layouts/TvLayout';
 import { HQ_SECTIONS, INVITE_SECTIONS, type HqSection, type InviteSection } from './paths';
 import { RouteShell } from './RouteShell';
 
+const SettingsPage = lazy(() => import('@/features/projects/SettingsPage'));
+
 /** Which PLAN.md phase replaces each shell. Swap a shell for a lazy() page when its phase lands. */
 const HQ_PHASE: Record<HqSection, string> = {
-  overview: 'Phase 1',
+  overview: 'Phase 4',
   vendors: 'Phase 2',
   quotes: 'Phase 2',
   intake: 'Phase 3',
@@ -41,23 +51,44 @@ export const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/hq" replace /> },
   {
     path: '/hq',
-    element: <HqLayout />,
+    element: <HqRoot />,
     children: [
+      { path: 'login', element: <LoginPage /> },
       {
-        index: true,
-        element: <RouteShell title="Loading your wedding" phase="Phase 1" note="Resolves get_default_project() and redirects." />,
-      },
-      { path: 'vendors', element: <RouteShell title="Vendor directory (org-wide)" phase="Phase 2" /> },
-      { path: 'intake', element: <RouteShell title="WhatsApp intake" phase="Phase 3" /> },
-      {
-        path: 'p/:projectId',
+        // Everything below needs a real (non-anonymous) HQ session with a membership.
+        element: <RequireHqSession />,
         children: [
-          { index: true, element: <Navigate to="overview" replace /> },
-          ...HQ_SECTIONS.map((section) => ({
-            path: section,
-            element: <RouteShell title={section} phase={HQ_PHASE[section]} />,
-          })),
-          { path: 'quotes/compare', element: <RouteShell title="Compare quotes" phase="Phase 2" /> },
+          {
+            element: <HqProjectProvider />,
+            children: [
+              {
+                element: <HqLayout />,
+                children: [
+                  { index: true, element: <DefaultProjectRedirect /> },
+                  { path: 'vendors', element: <RouteShell title="Vendor directory (org-wide)" phase="Phase 2" /> },
+                  { path: 'intake', element: <RouteShell title="WhatsApp intake" phase="Phase 3" /> },
+                  {
+                    path: 'p/:projectId',
+                    children: [
+                      { index: true, element: <Navigate to="overview" replace /> },
+                      ...HQ_SECTIONS.map((section) => ({
+                        path: section,
+                        element:
+                          section === 'settings' ? (
+                            <Suspense fallback={<p className="text-muted">Loading…</p>}>
+                              <SettingsPage />
+                            </Suspense>
+                          ) : (
+                            <RouteShell title={section} phase={HQ_PHASE[section]} />
+                          ),
+                      })),
+                      { path: 'quotes/compare', element: <RouteShell title="Compare quotes" phase="Phase 2" /> },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],
@@ -66,12 +97,22 @@ export const router = createBrowserRouter([
   { path: '/share-target', element: <Navigate to="/hq/intake?shared=1" replace /> },
   {
     path: '/invite/:token',
-    element: <InviteLayout />,
-    children: INVITE_SECTIONS.map((section) =>
-      section === 'home'
-        ? { index: true, element: <RouteShell title="Welcome" phase={INVITE_PHASE.home} /> }
-        : { path: section, element: <RouteShell title={section} phase={INVITE_PHASE[section]} /> },
-    ),
+    element: <InviteRoot />,
+    children: [
+      {
+        element: <InviteBootstrap />,
+        children: [
+          {
+            element: <InviteLayout />,
+            children: INVITE_SECTIONS.map((section) =>
+              section === 'home'
+                ? { index: true, element: <RouteShell title="Welcome" phase={INVITE_PHASE.home} /> }
+                : { path: section, element: <RouteShell title={section} phase={INVITE_PHASE[section]} /> },
+            ),
+          },
+        ],
+      },
+    ],
   },
   { path: '/e/:projectSlug/tv', element: <TvLayout /> },
   { path: '*', element: <RouteShell title="Not found" phase="—" /> },

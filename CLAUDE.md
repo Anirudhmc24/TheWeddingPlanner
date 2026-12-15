@@ -71,7 +71,7 @@ Always use the `context7` MCP server (resolve the library id, then query docs) *
 
 ## Supabase / SQL style
 - Lowercase SQL; `snake_case`; enums for closed sets; `timestamptz`; `numeric(12,2)` for money.
-- One concern per migration file: `003_approve_intake.sql`, and so on. Include down-migration notes in comments when non-trivial.
+- One concern per migration file: `005_approve_intake.sql`, and so on. Include down-migration notes in comments when non-trivial.
 - Realtime: add tables to `supabase_realtime` explicitly. Remember that RLS filters delivery.
 
 ## Edge Functions (Deno)

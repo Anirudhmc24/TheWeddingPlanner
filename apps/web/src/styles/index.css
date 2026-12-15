@@ -19,6 +19,7 @@
   --color-ok: var(--wh-ok);
   --color-warn: var(--wh-warn);
   --color-danger: var(--wh-danger);
+  --color-sindoor: var(--wh-sindoor);
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: var(--wh-font-display);
   --radius-card: var(--wh-radius);
@@ -35,6 +36,7 @@
   --wh-ok: #15803d;
   --wh-warn: #b45309;
   --wh-danger: #b91c1c;
+  --wh-sindoor: var(--wh-danger);
   --wh-font-display: var(--font-sans);
   --wh-radius: 6px;
   font-size: 13px;
@@ -53,6 +55,8 @@
   --wh-ok: #4d7c3a;
   --wh-warn: #c97a1d;
   --wh-danger: #a3323f;
+  /* Sindoor: the single ceremonial accent (monogram seal, active tab marker). */
+  --wh-sindoor: #c2371f;
   --wh-font-display: "Fraunces", "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --wh-radius: 18px;
   font-size: 17px;
@@ -70,6 +74,7 @@
   --wh-ok: #86c06c;
   --wh-warn: #e8a33d;
   --wh-danger: #e0707d;
+  --wh-sindoor: #e0707d;
   --wh-font-display: "Fraunces", Georgia, serif;
   --wh-radius: 24px;
   font-size: 24px;

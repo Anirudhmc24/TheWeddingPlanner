@@ -1,38 +1,70 @@
-import { NavLink, Outlet, useParams } from 'react-router';
-import { INVITE_SECTIONS, isPlausibleInviteToken, paths } from '../paths';
+import { Link, Outlet, useLocation } from 'react-router';
+import { AnnouncementSlot } from '@/features/invite/AnnouncementSlot';
+import { useInvite } from '@/features/invite/InviteContext';
+import { INVITE_TABS, sectionFromPathname, tabForSection } from '@/features/invite/lib/tabs';
+import { TabIcon } from '@/features/invite/TabIcons';
+import { monogramFor } from '@/lib/brand';
+import { formatDateRange } from '@/lib/dates';
+import { paths } from '../paths';
 
-/** Warm editorial concierge. Anonymous sign-in + claim_invite arrive in Phase 5. */
+/**
+ * Warm editorial concierge shell. Theme root is InviteRoot; the claimed guest and
+ * project come from InviteBootstrap. All color, type and radius come from tokens.
+ */
 export function InviteLayout() {
-  const { token = '' } = useParams();
-  const valid = isPlausibleInviteToken(token);
+  const { token, project, brand } = useInvite();
+  const { pathname } = useLocation();
+  const activeTab = tabForSection(sectionFromPathname(pathname));
+  const names = brand.coupleNames ?? project.name;
+  const dates = formatDateRange(project.starts_on, project.ends_on);
+
   return (
-    <div data-theme="invite" className="min-h-full bg-bg font-sans text-fg">
-      <header className="px-5 pt-8 pb-4 text-center">
-        <p className="text-sm tracking-widest text-muted uppercase">You are invited</p>
-        <h1 className="font-display text-3xl">Our Celebration</h1>
+    <div className="min-h-dvh">
+      <header className="px-6 pt-10 pb-6 text-center">
+        <div
+          aria-hidden="true"
+          className="mx-auto flex size-20 items-center justify-center rounded-full border-2 border-sindoor"
+        >
+          <span className="font-display text-xl">{monogramFor(brand, project.name)}</span>
+        </div>
+        <h1 className="mt-5 font-display text-3xl leading-tight text-balance">{names}</h1>
+        {dates ? <p className="mt-2 text-muted">{dates}</p> : null}
+        {brand.tagline ? <p className="mt-1 font-display text-muted italic">{brand.tagline}</p> : null}
       </header>
-      <main className="mx-auto max-w-xl px-5 pb-28">
-        {valid ? <Outlet /> : <p className="text-center text-danger">This invitation link looks incomplete.</p>}
+
+      <AnnouncementSlot />
+
+      <main className="mx-auto max-w-xl px-5 pt-4 pb-32">
+        <Outlet />
       </main>
-      {valid && (
-        <nav className="fixed inset-x-0 bottom-0 border-t border-line bg-panel/95 backdrop-blur">
-          <ul className="mx-auto flex max-w-xl justify-between overflow-x-auto px-2 py-2 text-sm">
-            {INVITE_SECTIONS.map((section) => (
-              <li key={section}>
-                <NavLink
-                  end
-                  to={paths.invite(token, section)}
-                  className={({ isActive }) =>
-                    `block rounded-full px-3 py-1 capitalize ${isActive ? 'bg-accent text-accent-fg' : ''}`
-                  }
+
+      <nav
+        aria-label="Invitation"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]"
+      >
+        <ul className="mx-auto grid max-w-xl grid-cols-4">
+          {INVITE_TABS.map((tab) => {
+            const active = tab.id === activeTab;
+            return (
+              <li key={tab.id}>
+                <Link
+                  to={paths.invite(token, tab.section)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-xs leading-tight focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+                    active ? 'font-medium text-fg' : 'text-muted'
+                  }`}
                 >
-                  {section}
-                </NavLink>
+                  {active ? (
+                    <span aria-hidden="true" className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-sindoor" />
+                  ) : null}
+                  <TabIcon id={tab.id} />
+                  <span>{tab.label}</span>
+                </Link>
               </li>
-            ))}
-          </ul>
-        </nav>
-      )}
+            );
+          })}
+        </ul>
+      </nav>
     </div>
   );
 }

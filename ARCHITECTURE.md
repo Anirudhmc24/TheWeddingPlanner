@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 0 (foundation). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 1 (HQ auth + shells). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -126,7 +126,7 @@ Supabase rate-limits anonymous sign-ins **per IP**, and a whole reception hall c
 
 | Module | Tables / views |
 |---|---|
-| Tenancy | organizations, organization_members, projects (`is_primary`, one per org), project_members, profiles (`default_project_id`), app_config |
+| Tenancy | organizations, organization_members, projects (`is_primary`, one per org; `brand_config` jsonb, guest-readable, content-only), project_members, profiles (`default_project_id`), app_config |
 | Vendors | vendor_categories, vendors, vendor_contacts, vendor_portfolio, project_vendors, 🔒vendor_price_history |
 | Quotes | quotations, quotation_items, quotation_terms (inclusion/exclusion/term), payment_schedules, 🔒quotation_costs, 🔒quotation_item_costs, `v_quote_margins` |
 | Intake | whatsapp_intake_queue (raw evidence + `extracted` jsonb + approval trail) |
@@ -218,11 +218,16 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001, 002). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001, 002, 003). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
 - **2026-12-16.** Production Supabase project recreated in Mumbai (ap-south-1); the empty Frankfurt project was discarded. Anonymous sign-ins enabled; anon rate limit raised for venue Wi-Fi.
 - **2026-12-16, Phase 0.** No Docker on the dev machine, so `npx supabase test db` (pgTAP) hasn't run yet. The PGlite gate (`npm run test:db`, 51 checks) runs the real migrations on Postgres + pgvector, but against *stand-ins* for the auth and storage schemas. Run pgTAP before the first production push.
+- **2026-12-16, Phase 1.** Auth state is isolated per surface: `getSupabase('hq'|'guest'|'tv')` uses a separate `storageKey` each. `claim_invite` has no anonymity check, so a shared session would let a planner who previews an invite link bind their HQ account into `guest_sessions`. The HQ client also uses PKCE; guests and TVs never parse auth codes from the URL.
+- **2026-12-16, Phase 1.** `projects.brand_config` (migration 003) is **content only** (couple names, monogram, tagline, hashtag) and guest-readable through `projects_audience_read`. Never put secrets or colors/fonts in it; colors and fonts belong to the design tokens. Migration numbers shifted: quote helpers are now 004, `approve_intake` 005.
+- **2026-12-16, Phase 1.** The guest magic-link bootstrap (PLAN Phase 5, bullet 2) was pulled forward, plus the invite and TV shells. The guest RSVP/schedule pages are still Phase 5.
+- **2026-12-16, Phase 1.** HQ sign-in is a magic link plus a 6-digit code (`signInWithOtp` + `verifyOtp`), and Google. `shouldCreateUser` stays true because the owner bootstrap trigger needs a first sign-in; anyone else who signs up lands on a "not on the wedding team" screen and has no database access.
+- **Known gaps (Phase 1).** (1) `profiles` is own-row-only RLS, so Settings shows other members as role + short id, not names; a later policy is needed. (2) Fraunces is named in the `invite` and `tv` themes but not bundled, so those headings fall back to Georgia until the font is self-hosted (needed for offline anyway). (3) The TV wall never prompts for a service-worker update; it picks one up on the next manual reload. (4) The real owner sign-in (Google provider, redirect URLs, magic-link template `{{ .Token }}`) is a dashboard task, so that gate is still a manual smoke test.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.

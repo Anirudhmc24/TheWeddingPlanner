@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
-import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { payloadFromFormData, shareInbox } from './shared/share-inbox';
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -9,8 +10,17 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
+// Offline app shell: any page navigation (deep links under /hq, /invite, /e/…)
+// is answered with the precached index.html and the SPA router takes over.
+registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')));
+
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') void self.skipWaiting();
+});
+
+// Control open pages right after activation, so the very first visit already works offline.
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
 });
 
 // --- Android Web Share Target (manifest.share_target → POST /share-target) ---

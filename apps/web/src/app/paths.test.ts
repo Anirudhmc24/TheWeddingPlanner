@@ -7,6 +7,7 @@ import {
   isProjectSlug,
   isUuid,
   paths,
+  safeNext,
 } from './paths';
 
 describe('route contract', () => {
@@ -36,6 +37,30 @@ describe('route contract', () => {
     expect(isPlausibleInviteToken('short')).toBe(false);
     expect(isPlausibleInviteToken('has space in it 1234567890')).toBe(false);
     expect(isPlausibleInviteToken('x'.repeat(129))).toBe(false);
+  });
+
+  it('builds login and intake paths', () => {
+    expect(paths.hqLogin()).toBe('/hq/login');
+    expect(paths.hqLogin('/hq/p/abc/quotes?x=1')).toBe('/hq/login?next=%2Fhq%2Fp%2Fabc%2Fquotes%3Fx%3D1');
+    expect(paths.hqLogin('https://evil.example')).toBe('/hq/login');
+    expect(paths.hqIntake()).toBe('/hq/intake');
+  });
+
+  it('only accepts same-app post-login redirects', () => {
+    expect(safeNext('/hq')).toBe('/hq');
+    expect(safeNext('/hq/p/abc/overview')).toBe('/hq/p/abc/overview');
+    expect(safeNext('/hq/intake?shared=1')).toBe('/hq/intake?shared=1');
+    expect(safeNext(null)).toBeNull();
+    expect(safeNext('')).toBeNull();
+    expect(safeNext('https://evil.example/hq')).toBeNull();
+    expect(safeNext('//evil.example')).toBeNull();
+    expect(safeNext('/hq//evil.example')).toBeNull();
+    expect(safeNext('/hq\\evil')).toBeNull();
+    expect(safeNext('/hqx')).toBeNull();
+    expect(safeNext('/invite/abc')).toBeNull();
+    expect(safeNext('/hq/login')).toBeNull();
+    expect(safeNext('/hq/login?next=/hq')).toBeNull();
+    expect(safeNext('/hq/p/a\nb')).toBeNull();
   });
 
   it('validates ids and slugs', () => {

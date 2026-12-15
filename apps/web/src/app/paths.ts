@@ -61,8 +61,27 @@ export function isInviteSection(value: string): value is InviteSection {
   return (INVITE_SECTIONS as readonly string[]).includes(value);
 }
 
+/**
+ * Post-login redirect targets must stay inside the HQ app. Returns the value only
+ * if it is a same-origin `/hq…` path (never `//host`, backslashes or control
+ * characters) and not the login page itself; otherwise null.
+ */
+export function safeNext(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (!/^\/hq(?:[/?#]|$)/.test(value)) return null;
+  if (/^\/hq\/login(?:[/?#]|$)/.test(value)) return null;
+  if (value.includes('//') || value.includes('\\')) return null;
+  if (/[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}
+
 export const paths = {
   hqRoot: () => '/hq',
+  hqLogin: (next?: string) => {
+    const safe = safeNext(next);
+    return safe ? `/hq/login?next=${encodeURIComponent(safe)}` : '/hq/login';
+  },
+  hqIntake: () => '/hq/intake',
   hqProject: (projectId: string, section: HqSection = 'overview') =>
     `/hq/p/${encodeURIComponent(projectId)}/${section}`,
   hqVendorDirectory: () => '/hq/vendors',

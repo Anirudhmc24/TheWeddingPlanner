@@ -1851,6 +1851,7 @@ export type Database = {
       }
       projects: {
         Row: {
+          brand_config: NonNullable<Json>
           created_at: string
           currency: string
           ends_on: string | null
@@ -1869,6 +1870,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          brand_config?: NonNullable<Json>
           created_at?: string
           currency?: string
           ends_on?: string | null
@@ -1886,6 +1888,7 @@ export type Database = {
           upi_payee_name?: string | null
         }
         Update: {
+          brand_config?: NonNullable<Json>
           created_at?: string
           currency?: string
           ends_on?: string | null

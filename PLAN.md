@@ -1,6 +1,6 @@
 # Wedding HQ — Execution Plan
 
-Do one phase per session, then `npm run verify`, commit, and `/clear`. Every phase ends with a **gate**, and the phase isn't done until the gate is green. Each phase adds new SQL as a new migration (`003_…`), regenerates types (`npm run db:types`), and adds RLS cases to **both** `supabase/tests/pglite/rls-check.mjs` and pgTAP.
+Do one phase per session, then `npm run verify`, commit, and `/clear`. Every phase ends with a **gate**, and the phase isn't done until the gate is green. Each phase adds new SQL as a new migration (next free number), regenerates types (`npm run db:types`), and adds RLS cases to **both** `supabase/tests/pglite/rls-check.mjs` and pgTAP.
 
 **Standard gate (every phase):** `npm run typecheck` ✔ · `npm test` ✔ · `npm run test:db` ✔ · `npm run build` ✔ · `npx supabase test db` ✔ (when Docker is available) · manual smoke test listed in the phase.
 
@@ -20,26 +20,29 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 
 **Before Phase 1:** ~~owner email~~ ✔ · ~~Supabase project (Mumbai, `fjontfqusdhfksboiglb`)~~ ✔ · ~~anonymous sign-ins + rate limit~~ ✔ · ~~`db push`~~ · install Docker Desktop for `supabase start` / pgTAP.
 
-## Phase 1: HQ auth, tenancy shell, default project
-- [ ] `src/features/auth/`: email OTP + Google sign-in page, session provider, `RequireHqSession` guard that **rejects anonymous sessions**
-- [ ] `/hq` index → `rpc('get_default_project')` → redirect; empty state if none
-- [ ] Project switcher (org → projects) in `HqLayout`; `settings` page (project dates, UPI ID, members list)
-- [ ] SW update prompt (`virtual:pwa-register` `onNeedRefresh`)
-- [ ] `npm run db:types` → real `database.ts`; remove the placeholder
-- [ ] Tests: guard logic (anonymous session → redirected), `paths` additions
-- **Gate:** standard + manual: sign in as the owner email and land on `/hq/p/<id>/overview`.
+## Phase 1: HQ auth, tenancy shell, default project ✅ (code) · ⏳ owner sign-in smoke test
+- [x] `src/features/auth/`: email link + 6-digit code and Google sign-in page, session provider, `RequireHqSession` guard that **rejects anonymous sessions**
+- [x] `/hq` index → `rpc('get_default_project')` → redirect; empty state if none
+- [x] Project switcher (org → projects) in `HqLayout` (renders only with 2+ projects); `settings` page (project dates, UPI ID, guest branding, members list)
+- [x] SW update prompt (`virtual:pwa-register` `onNeedRefresh`), offline navigation fallback, `clients.claim()`
+- [x] `npm run db:types:remote` → `database.ts` regenerated after migration 003
+- [x] Tests: guard logic (anonymous session → redirected), `paths` additions, role/nav/brand/date/claim/tab logic
+- [x] Pulled forward from Phase 5: `/invite/:token` bootstrap (`signInAnonymously()` → `claim_invite` → `projects.brand_config`, invalid-token fallback), invite shell with bottom tabs + announcement slot, `/e/:slug/tv` shell
+- [x] Migration `003_project_brand_config.sql` (guest-readable, content-only branding) + RLS cases in pglite and pgTAP
+- **Gate:** standard + browser checks (mocked Supabase, 43/43) ✔ · **still manual:** sign in as the owner email on the real project and land on `/hq/p/<id>/overview`.
+- **Dashboard setup needed for the manual gate:** Auth → Google provider; Auth → URL config redirect URLs (`http://localhost:5173/**` and the production origin); Magic Link email template must include `{{ .Token }}` for the 6-digit code.
 
 ## Phase 2: Vendors and quotations (margin isolation)
 - [ ] `src/lib/money.ts` (decimal-safe INR parse/format/sum, GST) + tests
 - [ ] Vendor directory (org-wide): list/filter by category, detail with contacts, portfolio (hq-files `_org/vendors/`), Maps link, internal price history
 - [ ] Quotes: CRUD with items, terms (inclusion/exclusion/term) and payment schedule; internal cost panel (only for internal roles; the hook must not even fetch for clients)
 - [ ] `quotes/compare`: side-by-side by category, client_total; margin column only when `v_quote_margins` returns rows
-- [ ] Migration `003_quote_helpers.sql` (if needed): `duplicate_quotation_version()`
+- [ ] Migration `004_quote_helpers.sql` (if needed): `duplicate_quotation_version()`
 - [ ] RLS cases: family/viewer read quotes but no costs; client can't see a vendor not linked to their project
 - **Gate:** standard + manual: sign in as a client_admin test user and confirm the network tab shows no `vendor_cost` anywhere.
 
 ## Phase 3: WhatsApp AI intake + share target
-- [ ] Migration `004_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
+- [ ] Migration `005_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
 - [ ] `intake-extract` Edge Function: `@anthropic-ai/sdk`, `claude-haiku-5-5`, structured outputs JSON schema (vendor, contacts, items[], taxes, dates, terms, payment schedule, confidence notes), image + PDF document blocks, `stop_reason` check, retries with `attempts`. Load the **claude-api skill** before writing it.
 - [ ] `/hq/intake`: paste box, file upload (hq-files `internal/intake/`), share-inbox drain (`?shared=1`), queue list with Realtime status, review/edit form beside the raw evidence, approve/reject
 - [ ] Tests: schema → form mapping, share-inbox `payloadFromFormData`, fixture-based extraction parsing (no live API calls in CI)
