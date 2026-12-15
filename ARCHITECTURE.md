@@ -1,0 +1,228 @@
+# Wedding HQ — Architecture
+
+> Status: Phase 0 (foundation). Source of truth for *why* things are shaped the way they are.
+> `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
+
+## 1. Product in one paragraph
+
+A multi-tenant event platform that V1 runs as a single wedding. **Wedding HQ** (`/hq`) is the authenticated planning cockpit: vendors, quotes with confidential margins, WhatsApp AI intake, payments, budget, tasks, decisions, guests, photos and gifts. The **Guest Portal** (`/invite/:token`) is a password-less concierge: itinerary, RSVP, live alerts, games, a disposable camera, the Photo Vault and a honeymoon registry. A **projector wall** (`/e/:slug/tv`) shows games and pinned moments. A **Python media worker** takes photos straight from the photographers' cameras over FTP(S). Everything is scoped `organization → project` from day 1, so an event agency can run many client events later without a rewrite.
+
+## 2. Topology
+
+```
+               ┌──────────────────────── Vercel ─────────────────────────┐
+ HQ users ───► │ apps/web  React 19 + TS + Vite 8 PWA (injectManifest SW) │
+ Guests  ────► │ /hq/*   /invite/:token/*   /e/:slug/tv   /share-target   │
+ TV wall ────► └───────────┬──────────────────────────────┬──────────────┘
+                           │ supabase-js (anon key + JWT) │ fetch (JWT)
+               ┌───────────▼──────────────────────────────▼──────────────┐
+               │ Supabase                                                 │
+               │  Postgres 17 · pgvector · pg_cron · RLS everywhere       │
+               │  Auth: email OTP / Google (HQ) · anonymous (guests, TV)  │
+               │  Realtime (postgres_changes, RLS-filtered)               │
+               │  Storage (private): hq-files, event-media                │
+               │  Edge Functions: intake-extract · vault-enroll ·         │
+               │                  vault-photos · push-send                │
+               └───────────▲───────────────────────────────▲─────────────┘
+                           │ service role (REST/Storage)   │ HTTPS POST /embed (bearer)
+               ┌───────────┴───────────────────────────────┴─────────────┐
+ Camera ─────► │ services/media-worker (Docker, VPS / Fly dedicated IPv4) │
+ FTPS :2121    │ pyftpdlib → verify → dedupe → cull → LUT → upload → faces│
+ PASV 30000-20 └──────────────────────────────────────────────────────────┘
+                           │
+                 Anthropic API (claude-haiku-5-5) ◄── intake-extract
+```
+
+## 3. Route contracts
+
+All URLs are built through `apps/web/src/app/paths.ts`. Never hand-write paths.
+
+| Route | Identity | Purpose |
+|---|---|---|
+| `/` | — | → `/hq` |
+| `/hq` | HQ user | `get_default_project()` → redirect to `/hq/p/:id/overview` |
+| `/hq/vendors` | org staff (clients see linked vendors) | Org-wide vendor directory |
+| `/hq/intake?shared=1\|error` | org staff | WhatsApp intake queue; landing page for shared payloads |
+| `/hq/p/:projectId/:section` | project member | `overview vendors quotes intake payments budget tasks decisions guests rsvp events announcements games photos gifts settings` |
+| `/hq/p/:projectId/quotes/compare` | project member | Side-by-side quote comparison |
+| `/share-target` (POST) | — (SW) | Android share → IndexedDB `share-inbox` → 303 `/hq/intake?shared=1` |
+| `/invite/:token[/section]` | guest (anonymous + `claim_invite`) | `home schedule rsvp menu games camera vault gifts wishes` |
+| `/e/:projectSlug/tv?k=<displayKey>` | display (anonymous + `claim_display`) | Projector wall |
+
+Invite tokens are base64url, 43 chars (two UUIDv4s = 244 random bits). Display keys are 22 chars (122 bits).
+
+## 4. Identity and security model
+
+### 4.1 Three kinds of identity, one `authenticated` role
+
+| Identity | How | `is_anonymous` | Bound by |
+|---|---|---|---|
+| **HQ user** | Supabase Auth email OTP / Google | `false` | `organization_members` (owner/planner/staff = *internal*) and/or `project_members` (client_admin/family/viewer = *client*) |
+| **Guest** | `signInAnonymously()` then `rpc('claim_invite', {p_token})` | `true` | `guest_sessions(auth_user_id → guest_id, project_id)` |
+| **Display** | `signInAnonymously()` then `rpc('claim_display', {slug, key})` | `true` | `display_sessions` |
+
+Supabase gives anonymous users the **`authenticated`** Postgres role. So:
+
+- **Invariant 1:** every HQ policy goes through `private.*` helpers that require `private.is_hq_session()`, i.e. `auth.uid() is not null and (auth.jwt()->>'is_anonymous')::bool = false`. No policy is a bare `to authenticated using (true)`. The test suite plants an anonymous user in `organization_members` as `owner` and asserts it sees nothing.
+- **Invariant 2:** guest and display access goes only through `private.current_guest_id()`, `current_guest_project()`, `current_display_project()` and `is_audience_of()`. These read the session tables, which only the `SECURITY DEFINER` claim RPCs can write.
+- **Invariant 3:** the bare `anon` role (no session at all) has **no table privileges**.
+
+**Deviation from the brief:** the brief named `guests.auth_user_id`. I used a separate `guest_sessions` table instead, so one guest can open the link on a phone *and* a tablet (one row per device), and so `issue_invite_token()` rotation can revoke every device at once. The binding semantics are the same.
+
+### 4.2 Role tiers (generated in the migration, §15a)
+
+| Tier | Read | Write | Tables |
+|---|---|---|---|
+| CLIENT_READ | any project member | internal | quotations, quotation_items/terms, payment_schedules, project_vendors, photos |
+| EDITOR | any project member | internal + client_admin + family | events, venues, guests, households, invitations, rsvps, menus, announcements, payments, budget, tasks, games, captures, gifts, wishes |
+| INTERNAL | internal | internal | **quotation_costs, quotation_item_costs, vendor_payouts, vendor_price_history**, whatsapp_intake_queue, camera_ingest_credentials, luts, game_answer_keys, display_*, guest_sessions, biometric_consents (HQ side), push_subscriptions |
+| NONE | — | service role / definer RPCs | app_config, guest_invites, photo_faces, guest_face_enrollments |
+
+`decisions` is append-only: no UPDATE/DELETE policy, and the privileges are revoked. `audit_log` is written only by the `private.audit_row()` trigger. Secrets (`token_hash`, `password_hash`, `key_hash`) and `embedding` are stripped before anything is written to it.
+
+### 4.3 Confidential margin isolation
+
+The brief allowed revoked columns or a separate table; I chose the **separate table**. `vendor_cost` never shares a row with `client_price`:
+
+- `quotations.client_total` is generated from `client_subtotal + tax`. `quotation_costs.vendor_cost_total` lives in an internal-only table.
+- `v_quote_margins` is `security_invoker` and **inner-joins** `quotation_costs`, so for client roles it returns zero rows even through direct PostgREST calls.
+- Client roles reach `vendors` only through `project_vendors`/`quotations` on their project (`private.can_read_vendor`). `vendor_price_history` is internal-only.
+
+### 4.4 Guest-side write guards
+
+RLS decides *which rows* a guest may write. `BEFORE` triggers decide *which columns* they may set:
+
+| Trigger | Guarantees |
+|---|---|
+| `guest_capture_guard` | film quota (advisory-locked count), wall moderation forced to `pending` |
+| `guest_wish_guard` | wall moderation forced to `pending` |
+| `gift_pledge_guard` | status forced to `pledged`; reconciliation fields are HQ-only |
+| `game_response_guard` | scoring computed server-side from `game_answer_keys` (never readable by guests); rejects closed questions |
+| `biometric_consent_guard` | explicit grant only; guardian fields required for minors; server-set timestamps and expiry |
+
+### 4.5 Storage (both buckets private)
+
+| Bucket | Path | Read | Write |
+|---|---|---|---|
+| `hq-files` | `{org}/_org/{area}/…` | org internal | org internal |
+| | `{org}/{project}/internal/…` | project internal | project internal |
+| | `{org}/{project}/{area}/…` (receipts, contracts, …) | project members | editors |
+| `event-media` | `{project}/{event}/pro/{photo_id}/graded.jpg\|thumb.webp` | HQ project members; guests **only via 15-min signed URLs** from `vault-photos` | service role (worker) |
+| | `{project}/{event}/guest/{guest_id}/{capture_id}.webp` | owner after `reveal_at` (instax: immediately); audience if wall-approved | the owning guest only |
+
+Path segments are parsed with `private.safe_uuid()`, so malformed paths are denied rather than raising errors.
+
+### 4.6 Tokens and links
+
+- `guest_invites.token_hash = sha256(token)`, and the plaintext is never stored. **`issue_invite_token()` returns the plaintext once.** HQ must export or send links at issue time, and issuing again rotates the token and logs out every bound device.
+- `vercel.json` sets `Referrer-Policy: no-referrer`, so tokens in `/invite/:token` URLs never leak to Google Maps or other outbound links.
+- Brute force isn't a practical risk at 244 bits of entropy. Rate limiting comes from Supabase Auth's anonymous sign-in limit.
+
+### 4.7 Venue Wi-Fi caveat
+
+Supabase rate-limits anonymous sign-ins **per IP**, and a whole reception hall can share one NAT IP. Local config raises the limit to 600/hour. **Mirror that in the production dashboard** (Auth → Rate Limits) before the event.
+
+## 5. Data model (migration `001_initial_schema.sql`)
+
+| Module | Tables / views |
+|---|---|
+| Tenancy | organizations, organization_members, projects (`is_primary`, one per org), project_members, profiles (`default_project_id`), app_config |
+| Vendors | vendor_categories, vendors, vendor_contacts, vendor_portfolio, project_vendors, 🔒vendor_price_history |
+| Quotes | quotations, quotation_items, quotation_terms (inclusion/exclusion/term), payment_schedules, 🔒quotation_costs, 🔒quotation_item_costs, `v_quote_margins` |
+| Intake | whatsapp_intake_queue (raw evidence + `extracted` jsonb + approval trail) |
+| Money/ops | payments, 🔒vendor_payouts, budget_categories, budget_lines, `v_budget_lines`, tasks, task_assignees, decisions, audit_log |
+| Guests | venues, events (`film_quota`, `reveal_at`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
+| Games/TV | games, game_questions, 🔒game_answer_keys, game_responses, display_keys, display_sessions |
+| Camera | guest_captures |
+| Photos | luts, camera_ingest_credentials, photos (`UNIQUE(project_id, sha256_hash)`), photo_faces (`vector(512)`, HNSW cosine), biometric_consents, guest_face_enrollments |
+| Gifts | gift_experiences (`pledged_amount` trigger-maintained), gift_pledges, guest_wishes |
+
+Child tables carry `project_id` and use **composite foreign keys** `(parent_id, project_id)`, so a row can never point at another tenant's parent, and RLS checks stay single-column.
+
+`002_v1_seed.sql` is a migration, so it also runs on `db push`. It creates *Nandanam Events* (org), *Chandana Aniruddh Wedding* (`chandana-aniruddh-2027`, primary, 2027-04-28 → 30, placeholder dates), 16 vendor categories, and `app_config.owner_email` (the HQ owner's login). The `on_auth_user_created` trigger makes that email the org owner on first sign-in. `supabase/seed.sql` holds local-only demo events and guests, with invite token `local-demo-token-0000000000`.
+
+**RPCs:**
+
+| RPC | Called by | Notes |
+|---|---|---|
+| `claim_invite(token)` | guest | |
+| `claim_display(slug, key)` | TV wall | |
+| `issue_invite_token(guest)` | HQ editor | rotates the token |
+| `issue_display_key(project, label)` | internal staff | |
+| `get_default_project()` | HQ user | |
+| `match_my_photos(solo_only, threshold, limit)` | guest | |
+| `withdraw_biometric_consent(guest?)` | guest, or internal staff on request | |
+| `purge_expired_biometrics()` | service role / pg_cron | |
+
+## 6. Camera-to-cloud (C2C) ingest
+
+```
+Camera (RAW+JPEG to card; Medium JPEG over FTPS)
+  │ USER <username> / PASS → authorizer: camera_ingest_credentials (argon2id,
+  │                          valid_from..valid_until, revoked_at) — jailed dir per credential
+  ▼ STOR → INGEST_ROOT/<credential_id>/<file>.jpg
+on_file_received ─► thread pool
+  1 verify_jpeg     SOI FFD8 … EOI FFD9 + Pillow full decode; partial → quarantine, retry expected
+  2 sha256          UNIQUE(project_id, sha256_hash) ⇒ camera retries are idempotent no-ops
+  3 cull            Laplacian variance (sharpness), eye-aspect-ratio (blink) → cull_status keep|soft_reject|reject
+  4 grade           pre-approved .cube 3D LUT (luts.approved_at not null) → graded JPEG + WebP thumb
+  5 upload          event-media/{project}/{event}/pro/{photo_id}/graded.jpg|thumb.webp (service role)
+  6 insert photos   review_status='pending' → Realtime → /hq/photos (grouped by event, shooter)
+  7 embed faces     InsightFace buffalo_l 512-d → photo_faces (expires_at = event end + 30 days, DB trigger)
+  8 cleanup         delete local file; originals remain on the camera card
+```
+
+- **Hosting:** Docker on a small Ubuntu VPS or Fly.io with a **dedicated IPv4**. Railway is ruled out because its TCP proxy exposes a single port, and passive FTP needs `FTP_PORT=2121` plus `PASV_MIN_PORT..PASV_MAX_PORT=30000..30020`, with `PASV_ADDRESS` as the masquerade IP.
+- **Transport:** explicit FTPS is required by default (`FTP_REQUIRE_TLS=true`). Turning it off is a per-deployment decision for bodies that lack FTPS, and it sends credentials in clear text.
+- **Same-day review:** `/hq/photos` shows everything except `cull_status='reject'` right away. Publishing sets `review_status='published'`, and only then can a photo appear in a guest's Vault.
+
+## 7. Photo Vault and the DPDP Act 2023
+
+*This is the design position, not legal advice. Validate it against the DPDP Rules 2025 commencement schedule before launch.*
+
+| DPDP requirement | Design |
+|---|---|
+| Consent must be free, specific, informed, unambiguous, by clear affirmative action (§6) | Vault enrollment is opt-in, behind an unticked checkbox, and separate from RSVP and every other feature. The notice names: purpose (find *your* photos), data (one selfie-derived vector; the selfie is not stored), retention, how to withdraw, and a contact. `biometric_consents.policy_version` records which notice was shown. |
+| Notice in clear language (§5), optionally in Eighth-Schedule languages | Notice copy is versioned in `app_config.biometric_policy_version`. Translations are planned for Phase 10. |
+| Withdrawal as easy as giving consent (§6(4)) | One tap → `withdraw_biometric_consent()`. It deletes the enrollment vector **immediately**, stamps `withdrawn_at`, and writes an audit row. Staff can run the same RPC for a guest who asks over WhatsApp. |
+| Children (§9): verifiable guardian consent | `guests.is_minor` (age_group ≠ adult). The consent trigger rejects a minor's consent without `guardian_name` and `guardian_relation`. Guests can't consent for anyone else (RLS: own `guest_id` only). |
+| Purpose limitation and erasure when the purpose is served (§8(7)) | Every biometric row has a non-null `expires_at`: event end (or project end) **+ 30 days**. `purge_expired_biometrics()` runs daily at 03:00 IST via pg_cron and deletes expired `photo_faces` plus any enrollment whose consent was withdrawn or has expired. |
+| Bystanders (people who never enrolled) | `photo_faces` vectors are **anonymous**: no guest link, never returned to any client, and no client privilege on the table. They are compared only against a consenting guest's own enrollment, inside `match_my_photos()`. |
+| Security safeguards (§8(5)) | Private buckets; 15-minute signed URLs; similarity threshold floor of 0.40 (callers can't loosen matching to fish for strangers' photos); vectors stripped from the audit trail; the embed API sits behind a bearer token on a private network. |
+
+**Vault flow:** consent row (guest) → `vault-enroll` (selfie → worker `/embed` → `guest_face_enrollments`, service role) → `vault-photos` calls `match_my_photos(solo_only)` **with the guest's JWT** → signs the returned paths for 900 s. *Solo-only* means `photos.face_count = 1`.
+
+## 8. WhatsApp AI intake
+
+1. **Input:** pasted text, uploaded images/PDFs, or Android share (SW → IndexedDB → `/hq/intake`). Files go to `hq-files/{org}/{project}/internal/intake/…`, and a `whatsapp_intake_queue` row (`pending`) keeps the raw text and file paths **unchanged as evidence**.
+2. **Extraction:** the `intake-extract` Edge Function calls **Claude Haiku 5.5 (`claude-haiku-5-5`)** through the official `@anthropic-ai/sdk`. Messages API with **structured outputs** (`output_config.format` JSON schema); images as `image` blocks; PDFs as base64 `document` blocks. Output goes to `extracted` + `model`, status → `extracted` (or `failed` + `extraction_error`). Check `stop_reason` before parsing. `ANTHROPIC_API_KEY` is an Edge Function secret only.
+3. **Human approval:** the planner edits the proposed vendor, quote, items, terms and payment schedule side by side with the evidence. `approve_intake(id, payload)` (Phase 3 migration) writes vendors, quotations and items in **one transaction** and links `created_vendor_id`/`created_quotation_id`. Nothing reaches `vendors` or `quotations` without that call.
+4. **Margins:** extraction treats vendor-quoted prices as **`vendor_cost`** (internal). The planner sets `client_price` at approval. For the V1 own-wedding case, both can be equal.
+
+## 9. Realtime, alerts, push
+
+- The `supabase_realtime` publication covers announcements, games, game_questions, game_responses, guest_captures, guest_wishes, photos, rsvps, whatsapp_intake_queue and gift_pledges. Delivery is filtered by RLS, so guests only receive rows they can read.
+- Live alerts: HQ publishes an `announcements` row, which reaches open guest pages instantly. `push-send` (VAPID Web Push) reaches installed PWAs; on iOS, push needs the home-screen install. The HQ "Copy for WhatsApp Broadcast" formatter is pure client code (Phase 5).
+
+## 10. Gifts (UPI)
+
+- No payment processing: these are pledges plus reconciliation. `qrcode.react` renders `upi://pay?pa={upi_id}&pn={payee}&am={amount}&cu=INR&tn=…`. On Android, the deep link opens a UPI app. On iOS, the fallback is "Copy UPI ID" with a note that some apps cap payments scanned from a gallery QR image at ₹2,000.
+- "I've sent my gift" creates `gift_pledges(status='pledged')`. HQ reconciles to `received` or `unmatched` and tracks `thank_you_sent_at`. `gift_experiences.pledged_amount` drives the chip-in progress bars.
+- Wishes (`guest_wishes`) are deliberately separate from money.
+
+## 11. Environments and secrets
+
+| Where | Secret | Never in |
+|---|---|---|
+| Vercel (`VITE_*`) | Supabase URL, anon/publishable key, VAPID **public** key | — |
+| Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
+| Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
+
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001, 002). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+
+## 12. Known gaps and decisions log
+
+- **2026-12-16.** Production Supabase project recreated in Mumbai (ap-south-1); the empty Frankfurt project was discarded. Anonymous sign-ins enabled; anon rate limit raised for venue Wi-Fi.
+- **2026-12-16, Phase 0.** No Docker on the dev machine, so `npx supabase test db` (pgTAP) hasn't run yet. The PGlite gate (`npm run test:db`, 51 checks) runs the real migrations on Postgres + pgvector, but against *stand-ins* for the auth and storage schemas. Run pgTAP before the first production push.
+- Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
+- `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.

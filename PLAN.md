@@ -1,0 +1,99 @@
+# Wedding HQ — Execution Plan
+
+Do one phase per session, then `npm run verify`, commit, and `/clear`. Every phase ends with a **gate**, and the phase isn't done until the gate is green. Each phase adds new SQL as a new migration (`003_…`), regenerates types (`npm run db:types`), and adds RLS cases to **both** `supabase/tests/pglite/rls-check.mjs` and pgTAP.
+
+**Standard gate (every phase):** `npm run typecheck` ✔ · `npm test` ✔ · `npm run test:db` ✔ · `npm run build` ✔ · `npx supabase test db` ✔ (when Docker is available) · manual smoke test listed in the phase.
+
+---
+
+## Phase 0: Foundation ✅
+- [x] `ARCHITECTURE.md`, `CLAUDE.md`, `PLAN.md`
+- [x] `supabase/migrations/001_initial_schema.sql`: full schema, pgvector, RLS tiers, storage buckets and policies, claim/issue/match/withdraw/purge RPCs, pg_cron job
+- [x] `supabase/migrations/002_v1_seed.sql`: Nandanam Events org, primary wedding project, categories, owner bootstrap
+- [x] `supabase/seed.sql`: local demo events, guests and invite token
+- [x] `supabase/config.jsonc`: anonymous sign-ins on, venue-scale anon rate limit
+- [x] `supabase/tests/pglite/rls-check.mjs` (51 checks) and `supabase/tests/database/001_rls_invariants.test.sql` (pgTAP)
+- [x] `apps/web` scaffold: Vite 8 + React 19 + TS 7 + Tailwind 4 + vite-plugin-pwa (injectManifest, share_target POST), route shells, theme tokens, `paths.ts` + tests
+- [x] `supabase/functions/*` stubs with contracts
+- [x] `services/media-worker` skeleton: config + tests, Dockerfile, `.env.example`
+- **Gate:** typecheck ✔ · vitest 6/6 ✔ · test:db 51/51 ✔ · build ✔ (sw.js + manifest share_target verified) · worker pytest 6/6 ✔ · pgTAP ⏳ (needs Docker)
+
+**Before Phase 1:** ~~owner email~~ ✔ · ~~Supabase project (Mumbai, `fjontfqusdhfksboiglb`)~~ ✔ · ~~anonymous sign-ins + rate limit~~ ✔ · ~~`db push`~~ · install Docker Desktop for `supabase start` / pgTAP.
+
+## Phase 1: HQ auth, tenancy shell, default project
+- [ ] `src/features/auth/`: email OTP + Google sign-in page, session provider, `RequireHqSession` guard that **rejects anonymous sessions**
+- [ ] `/hq` index → `rpc('get_default_project')` → redirect; empty state if none
+- [ ] Project switcher (org → projects) in `HqLayout`; `settings` page (project dates, UPI ID, members list)
+- [ ] SW update prompt (`virtual:pwa-register` `onNeedRefresh`)
+- [ ] `npm run db:types` → real `database.ts`; remove the placeholder
+- [ ] Tests: guard logic (anonymous session → redirected), `paths` additions
+- **Gate:** standard + manual: sign in as the owner email and land on `/hq/p/<id>/overview`.
+
+## Phase 2: Vendors and quotations (margin isolation)
+- [ ] `src/lib/money.ts` (decimal-safe INR parse/format/sum, GST) + tests
+- [ ] Vendor directory (org-wide): list/filter by category, detail with contacts, portfolio (hq-files `_org/vendors/`), Maps link, internal price history
+- [ ] Quotes: CRUD with items, terms (inclusion/exclusion/term) and payment schedule; internal cost panel (only for internal roles; the hook must not even fetch for clients)
+- [ ] `quotes/compare`: side-by-side by category, client_total; margin column only when `v_quote_margins` returns rows
+- [ ] Migration `003_quote_helpers.sql` (if needed): `duplicate_quotation_version()`
+- [ ] RLS cases: family/viewer read quotes but no costs; client can't see a vendor not linked to their project
+- **Gate:** standard + manual: sign in as a client_admin test user and confirm the network tab shows no `vendor_cost` anywhere.
+
+## Phase 3: WhatsApp AI intake + share target
+- [ ] Migration `004_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
+- [ ] `intake-extract` Edge Function: `@anthropic-ai/sdk`, `claude-haiku-5-5`, structured outputs JSON schema (vendor, contacts, items[], taxes, dates, terms, payment schedule, confidence notes), image + PDF document blocks, `stop_reason` check, retries with `attempts`. Load the **claude-api skill** before writing it.
+- [ ] `/hq/intake`: paste box, file upload (hq-files `internal/intake/`), share-inbox drain (`?shared=1`), queue list with Realtime status, review/edit form beside the raw evidence, approve/reject
+- [ ] Tests: schema → form mapping, share-inbox `payloadFromFormData`, fixture-based extraction parsing (no live API calls in CI)
+- **Gate:** standard + manual on an Android phone: WhatsApp → Share → Wedding HQ → intake row → approve → vendor + quote created.
+
+## Phase 4: Payments, budget, tasks, decisions
+- [ ] Payments (receipts to hq-files `receipts/`), schedule progress per quote (paid vs due), internal vendor payouts view
+- [ ] Budget: categories, lines linked to quotes, `v_budget_lines` rollup (planned / committed / paid)
+- [ ] Tasks with assignees (users or names), due dates, filters; decisions log (append-only, "supersedes")
+- [ ] Overview dashboard: due-soon payments, overdue tasks, headcount snapshot
+- **Gate:** standard + money math tests; decisions are uneditable via the UI and via the API.
+
+## Phase 5: Guest portal core
+- [ ] HQ: guests/households CRUD + CSV import, invitations per event, `issue_invite_token` bulk export (CSV / WhatsApp links, shown once)
+- [ ] `/invite/:token`: `signInAnonymously()` → `claim_invite` → session cache; home, schedule (venues + Maps), menu
+- [ ] RSVP per household member with dietary; `/hq/rsvp` headcount from `v_catering_headcount`
+- [ ] Announcements: HQ compose/publish; guest Realtime banner; `push-send` (VAPID) + subscribe flow; **"Copy for WhatsApp Broadcast"** formatter (`src/lib/whatsapp.ts` + tests)
+- **Gate:** standard + RLS: guest A can't see guest B outside the household; published announcement shows up within 2 s on a second device.
+
+## Phase 6: Games + TV wall
+- [ ] Migration: `game_leaderboard(game_id)` definer RPC (first names + points only)
+- [ ] HQ game builder (trivia/poll/hunt/bingo), live controls (open/close question)
+- [ ] Guest play UI; `/e/:slug/tv` with `claim_display`, rotating leaderboard, live poll results, pinned wall items
+- **Gate:** standard + guests can never read `game_answer_keys`; the TV session can't write anything.
+
+## Phase 7: Disposable camera + Instax
+- [ ] `getUserMedia` camera, client WebP compression (`OffscreenCanvas`, ≤ 1600px, q≈0.8), upload to `event-media/{p}/{e}/guest/{guest}/{id}.webp`, film counter, quota UX
+- [ ] Reveal lock UX (developing until `reveal_at`); Instax canvas frame + 3-second developing animation; "Pin to Live Wall" toggle
+- [ ] HQ wall moderation queue
+- **Gate:** standard + quota trigger cases; image bytes unreadable before reveal (already in test:db).
+
+## Phase 8: Media worker ingest
+- [ ] `ftp_server.py` (TLS_FTPHandler, credential authorizer with argon2, per-credential jail, passive range), CLI `worker.cli create-credential`
+- [ ] `pipeline.py` stages + pytest fixtures (good JPEG, truncated JPEG, duplicate, blurred, eyes-closed, `.cube` identity LUT)
+- [ ] Upload + insert + face embedding; Docker image; Fly.io/VPS deploy notes
+- **Gate:** pytest ✔ · `ruff` ✔ · `mypy --strict` ✔ · manual: `lftp`/camera upload, then a row appears in `photos`.
+
+## Phase 9: HQ photo review
+- [ ] `/hq/photos`: Realtime grid grouped by event → shooter; cull filters; bulk publish/hide; signed thumbnails for HQ
+- **Gate:** standard + unpublished photos never reach `match_my_photos`.
+
+## Phase 10: Photo Vault (DPDP)
+- [ ] Consent screen (versioned notice, separate opt-in, guardian fields for minors), `vault-enroll`, worker `/embed`, `vault-photos` (signed 900 s), solo/group toggle
+- [ ] Withdraw button, enrollment status RPC, HQ "data requests" panel (staff-initiated withdrawal), purge job verification
+- **Gate:** standard + RLS/RPC: no consent → no matches; withdrawal leaves nothing to match; signed URLs expire.
+
+## Phase 11: Gifts and wishes
+- [ ] Experiences with chip-in progress; UPI QR (`qrcode.react`) + `upi://pay` deep link + iOS copy fallback with the ₹2,000 note (`src/lib/upi.ts` + tests)
+- [ ] "I've sent my gift" pledge flow; wishes (decoupled); `/hq/gifts` reconciliation + thank-you tracker
+- **Gate:** standard + guests can't set a pledge status other than `pledged`.
+
+## Phase 12: Hardening and launch
+- [ ] `/security-review`; Supabase advisors (security + performance lints) clean; index review (EXPLAIN on RLS-heavy queries)
+- [ ] Playwright e2e: owner flow, client_admin margin check, guest invite → RSVP → camera → vault
+- [ ] PNG icons, offline shell, Lighthouse PWA pass; production rate limits; pg_cron verified; backup/PITR on
+- [ ] Deploy: Vercel (apps/web), `supabase db push` + functions deploy + secrets, worker on VPS/Fly
+- **Gate:** all of the above green on production URLs.

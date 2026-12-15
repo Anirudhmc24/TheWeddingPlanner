@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Components use semantic utilities only (bg-bg, text-fg,
+ * border-line, bg-accent, ...) and never raw hex values. The surface theme is
+ * picked by data-theme on each layout root:
+ *   hq     → dense operations cockpit (13px base, tabular numbers, slate)
+ *   invite → warm editorial concierge (17px base, serif display, ivory/marigold)
+ *   tv     → ambient projector wall (dark, oversized type)
+ */
+@theme inline {
+  --color-bg: var(--wh-bg);
+  --color-panel: var(--wh-panel);
+  --color-fg: var(--wh-fg);
+  --color-muted: var(--wh-muted);
+  --color-line: var(--wh-line);
+  --color-accent: var(--wh-accent);
+  --color-accent-fg: var(--wh-accent-fg);
+  --color-ok: var(--wh-ok);
+  --color-warn: var(--wh-warn);
+  --color-danger: var(--wh-danger);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--wh-font-display);
+  --radius-card: var(--wh-radius);
+}
+
+[data-theme="hq"] {
+  --wh-bg: #f8fafc;
+  --wh-panel: #ffffff;
+  --wh-fg: #0f172a;
+  --wh-muted: #64748b;
+  --wh-line: #e2e8f0;
+  --wh-accent: #1d4ed8;
+  --wh-accent-fg: #ffffff;
+  --wh-ok: #15803d;
+  --wh-warn: #b45309;
+  --wh-danger: #b91c1c;
+  --wh-font-display: var(--font-sans);
+  --wh-radius: 6px;
+  font-size: 13px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="invite"] {
+  --wh-bg: #fdf6ec;
+  --wh-panel: #fffaf3;
+  --wh-fg: #2b1d14;
+  --wh-muted: #7a6656;
+  --wh-line: #ead9c3;
+  --wh-accent: #c97a1d;
+  --wh-accent-fg: #fffaf3;
+  --wh-ok: #4d7c3a;
+  --wh-warn: #c97a1d;
+  --wh-danger: #a3323f;
+  --wh-font-display: "Fraunces", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --wh-radius: 18px;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+[data-theme="tv"] {
+  --wh-bg: #120d0a;
+  --wh-panel: #1e1612;
+  --wh-fg: #fdf6ec;
+  --wh-muted: #b9a58f;
+  --wh-line: #3a2d24;
+  --wh-accent: #e8a33d;
+  --wh-accent-fg: #120d0a;
+  --wh-ok: #86c06c;
+  --wh-warn: #e8a33d;
+  --wh-danger: #e0707d;
+  --wh-font-display: "Fraunces", Georgia, serif;
+  --wh-radius: 24px;
+  font-size: 24px;
+  line-height: 1.3;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}

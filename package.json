@@ -1,0 +1,24 @@
+{
+  "name": "wedding-hq",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @wedding-hq/web",
+    "typecheck": "npm run typecheck -w @wedding-hq/web",
+    "build": "npm run build -w @wedding-hq/web",
+    "test": "npm run test -w @wedding-hq/web",
+    "test:db": "node supabase/tests/pglite/rls-check.mjs",
+    "verify": "npm run typecheck && npm run test && npm run test:db && npm run build",
+    "db:types": "npx supabase gen types typescript --local --schema public > apps/web/src/types/database.ts",
+    "db:types:remote": "npx supabase gen types typescript --project-id \"$SUPABASE_PROJECT_REF\" --schema public > apps/web/src/types/database.ts"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "~0.3.16"
+  }
+}
