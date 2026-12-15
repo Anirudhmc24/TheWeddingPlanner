@@ -25,6 +25,7 @@ const PaymentsPage = lazy(() => import('@/features/payments/PaymentsPage'));
 const BudgetPage = lazy(() => import('@/features/budget/BudgetPage'));
 const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
 const DecisionsPage = lazy(() => import('@/features/decisions/DecisionsPage'));
+const IntakePage = lazy(() => import('@/features/intake/IntakePage'));
 
 function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="text-muted">Loading…</p>}>{children}</Suspense>;
@@ -47,6 +48,8 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><BudgetPage /></Page>;
     case 'tasks':
       return <Page><TasksPage /></Page>;
+    case 'intake':
+      return <Page><IntakePage /></Page>;
     case 'decisions':
       return <Page><DecisionsPage /></Page>;
     default:
@@ -106,7 +109,7 @@ export const router = createBrowserRouter([
                   { index: true, element: <DefaultProjectRedirect /> },
                   { path: 'vendors', element: <Page><VendorDirectoryPage /></Page> },
                   { path: 'vendors/:vendorId', element: <Page><VendorDetailPage /></Page> },
-                  { path: 'intake', element: <RouteShell title="WhatsApp intake" phase="Phase 3" /> },
+                  { path: 'intake', element: <Page><IntakePage /></Page> },
                   {
                     path: 'p/:projectId',
                     children: [

@@ -360,5 +360,85 @@ await as(ROGUE, true, async () => {
     'anonymous "owner" reads no payments or decisions');
 });
 
+// --- Phase 3: approve_intake -------------------------------------------------------
+const OTHER_ORG = '00000000-0000-4000-8000-000000000002';
+await db.query(`insert into organizations (id, name, slug) values ($1, 'Other Agency', 'other-agency')`, [OTHER_ORG]);
+const foreignVendor = (await db.query(`insert into vendors (org_id, name) values ($1, 'Foreign Vendor') returning id`, [OTHER_ORG])).rows[0].id;
+
+const INTAKE1 = '00000000-0000-4000-8000-000000000a01';
+const INTAKE2 = '00000000-0000-4000-8000-000000000a02';
+const INTAKE3 = '00000000-0000-4000-8000-000000000a03';
+const mkIntake = (id) => db.query(
+  `insert into whatsapp_intake_queue (id, org_id, project_id, source, raw_text, status, extracted)
+   values ($1, $2, $3, 'paste', 'Bhaiya ka quote: stage 2 x 50k + arch 25k, GST 18%', 'extracted', '{"vendor":{"name":"Raj Decor"}}')`, [id, ORG, P]);
+const payload = (extra = {}) => JSON.stringify({
+  project_id: P,
+  vendor: { name: 'Raj Decor', phone: '+91 98765 43210', city: 'Bengaluru', contacts: [{ name: 'Raj', role: 'owner' }] },
+  quote: { title: 'Mandap decor', tax_pct: '18', vendor_tax_pct: '18', quoted_on: '2026-12-10' },
+  items: [
+    { description: 'Stage', qty: '2', unit: 'nos', vendor_unit_cost: '50000', client_unit_price: '60000' },
+    { description: 'Arch', qty: '1', unit: 'nos', vendor_unit_cost: '25000.00', client_unit_price: '30000' },
+  ],
+  terms: [{ kind: 'inclusion', body: 'Setup and teardown' }],
+  payment_schedule: [{ label: 'Advance', due_on: '2027-01-15', client_amount: '50000' }],
+  ...extra,
+});
+
+const p3 = await as(OWNER, false, async () => {
+  await mkIntake(INTAKE1); await mkIntake(INTAKE2); await mkIntake(INTAKE3);
+  const r = (await db.query(`select approve_intake($1, $2::jsonb) r`, [INTAKE1, payload()])).rows[0].r;
+  ok(await count(`select count(*) n from vendors where id = $1 and name = 'Raj Decor' and created_by = $2`, [r.vendor_id, OWNER]) === 1, 'approve_intake creates the vendor');
+  ok(await count(`select count(*) n from vendor_contacts where vendor_id = $1`, [r.vendor_id]) === 1, 'approve_intake creates vendor contacts');
+  ok(await count(`select count(*) n from project_vendors where project_id = $1 and vendor_id = $2`, [P, r.vendor_id]) === 1, 'approve_intake links the vendor to the project');
+  ok(await count(`select count(*) n from quotations where id = $1 and source_intake_id = $2 and status = 'received' and client_subtotal = 150000`, [r.quotation_id, INTAKE1]) === 1,
+    'quote keeps source_intake_id; client_subtotal rolls up to 150000');
+  ok(await count(`select count(*) n from quotation_items where quotation_id = $1`, [r.quotation_id]) === 2, 'approve_intake creates items');
+  ok(await count(`select count(*) n from quotation_item_costs c join quotation_items i on i.id = c.item_id where i.quotation_id = $1`, [r.quotation_id]) === 2, 'item costs are written to the internal table');
+  ok(await count(`select count(*) n from quotation_costs where quotation_id = $1 and vendor_subtotal = 125000 and vendor_tax_pct = 18`, [r.quotation_id]) === 1,
+    'vendor_subtotal rolls up to 125000 and vendor_tax_pct is stored');
+  ok(await count(`select count(*) n from v_quote_margins where quotation_id = $1 and margin > 0`, [r.quotation_id]) === 1, 'owner sees a positive margin');
+  ok(await count(`select count(*) n from quotation_terms where quotation_id = $1`, [r.quotation_id]) === 1
+     && await count(`select count(*) n from payment_schedules where quotation_id = $1 and client_amount = 50000`, [r.quotation_id]) === 1, 'terms and payment schedule created');
+  ok(await count(`select count(*) n from whatsapp_intake_queue where id = $1 and status = 'approved' and created_vendor_id = $2 and created_quotation_id = $3
+                  and approved_by = $4 and extracted -> 'vendor' ->> 'name' = 'Raj Decor'`, [INTAKE1, r.vendor_id, r.quotation_id, OWNER]) === 1,
+    'intake is approved, linked, and extracted evidence is untouched');
+  ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE1, payload()]), 'an approved intake cannot be approved twice');
+
+  const existing = (await db.query(`select approve_intake($1, $2::jsonb) r`, [INTAKE2, payload({ vendor: { id: ids.v } })])).rows[0].r;
+  ok(existing.vendor_id === ids.v && await count(`select count(*) n from vendors where name = 'Raj Decor'`) === 1, 'existing vendor is linked, not duplicated');
+  ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE3, payload({ vendor: { id: foreignVendor } })]), 'a vendor from another org is refused');
+  ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE3, payload({ quote: { title: 'x', tax_pct: '18' }, items: [{ description: 'Bad', qty: '1', vendor_unit_cost: 'abc', client_unit_price: '1' }] })]),
+    'a bad decimal string aborts approval');
+  ok(await count(`select count(*) n from quotations where source_intake_id = $1`, [INTAKE3]) === 0
+     && await count(`select count(*) n from whatsapp_intake_queue where id = $1 and status = 'extracted'`, [INTAKE3]) === 1, 'a failed approval leaves nothing behind (atomic)');
+  ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE3, payload({ project_id: '00000000-0000-4000-8000-0000000000ff' })]), 'a project outside the intake org is refused');
+  await db.query(`select reject_intake($1, 'duplicate')`, [INTAKE3]);
+  ok(await count(`select count(*) n from whatsapp_intake_queue where id = $1 and status = 'rejected' and rejected_reason = 'duplicate'`, [INTAKE3]) === 1, 'reject_intake rejects with a reason');
+  ok(await fails(`select reject_intake($1, 'x')`, [INTAKE1]), 'an approved intake cannot be rejected');
+  await db.query(`insert into storage.objects (bucket_id, name) values ('hq-files', $1)`, [`${ORG}/${P}/internal/intake/${INTAKE1}/0-quote.pdf`]);
+  ok(true, 'owner writes hq-files internal/intake/');
+  return r;
+});
+
+for (const [who, uid] of [['client_admin', CLIENT], ['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    ok(await count(`select count(*) n from whatsapp_intake_queue`) === 0, `${who} reads 0 intake rows`);
+    ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE2, payload()]), `${who} cannot call approve_intake`);
+    ok(await fails(`select reject_intake($1, 'x')`, [INTAKE2]), `${who} cannot call reject_intake`);
+    ok(await count(`select count(*) n from quotation_items where quotation_id = $1 and client_unit_price > 0`, [p3.quotation_id]) === 2, `${who} reads the approved quote's client prices`);
+    ok(await count(`select count(*) n from quotation_costs where quotation_id = $1`, [p3.quotation_id]) === 0
+       && await count(`select count(*) n from quotation_item_costs`) === 0, `${who} reads 0 cost rows for the approved quote`);
+    ok(await fails(`insert into storage.objects (bucket_id, name) values ('hq-files', $1)`, [`${ORG}/${P}/internal/intake/x.pdf`]), `${who} cannot write hq-files internal/intake/`);
+    ok(await count(`select count(*) n from storage.objects where name like '%/internal/intake/%'`) === 0, `${who} cannot read hq-files internal/intake/`);
+  });
+}
+await as(ROGUE, true, async () => {
+  ok(await count(`select count(*) n from whatsapp_intake_queue`) === 0, 'anonymous "owner" reads 0 intake rows');
+  ok(await fails(`select approve_intake($1, $2::jsonb)`, [INTAKE2, payload()]), 'anonymous "owner" cannot call approve_intake');
+});
+ok((await db.query(`select has_function_privilege('anon', 'public.approve_intake(uuid, jsonb)', 'execute') a,
+                           has_function_privilege('anon', 'public.reject_intake(uuid, text)', 'execute') b`)).rows[0].a === false,
+  'anon cannot execute approve_intake');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

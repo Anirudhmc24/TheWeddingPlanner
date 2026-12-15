@@ -3034,6 +3034,10 @@ export type Database = {
       }
     }
     Functions: {
+      approve_intake: {
+        Args: { p_intake: string; p_payload: Json }
+        Returns: Json
+      }
       claim_display: {
         Args: { p_key: string; p_project_slug: string }
         Returns: string
@@ -3071,6 +3075,10 @@ export type Database = {
       purge_expired_biometrics: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      reject_intake: {
+        Args: { p_intake: string; p_reason?: string }
+        Returns: undefined
       }
       withdraw_biometric_consent: {
         Args: { p_guest_id?: string }
