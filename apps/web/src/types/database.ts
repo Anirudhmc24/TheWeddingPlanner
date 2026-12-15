@@ -402,18 +402,18 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "decisions_related_quotation_id_fkey"
-            columns: ["related_quotation_id"]
+            foreignKeyName: "decisions_related_quotation_same_project_fkey"
+            columns: ["related_quotation_id", "project_id"]
             isOneToOne: false
             referencedRelation: "quotations"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "project_id"]
           },
           {
-            foreignKeyName: "decisions_related_quotation_id_fkey"
-            columns: ["related_quotation_id"]
+            foreignKeyName: "decisions_related_quotation_same_project_fkey"
+            columns: ["related_quotation_id", "project_id"]
             isOneToOne: false
             referencedRelation: "v_quote_margins"
-            referencedColumns: ["quotation_id"]
+            referencedColumns: ["quotation_id", "project_id"]
           },
           {
             foreignKeyName: "decisions_related_vendor_id_fkey"
@@ -423,11 +423,11 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "decisions_supersedes_id_fkey"
-            columns: ["supersedes_id"]
+            foreignKeyName: "decisions_supersedes_same_project_fkey"
+            columns: ["supersedes_id", "project_id"]
             isOneToOne: false
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "project_id"]
           },
         ]
       }
@@ -1572,6 +1572,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "payment_schedules"
             referencedColumns: ["id", "project_id"]
+          },
+          {
+            foreignKeyName: "payments_payment_schedule_id_project_id_fkey"
+            columns: ["payment_schedule_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "v_payment_schedule_progress"
+            referencedColumns: ["schedule_id", "project_id"]
           },
           {
             foreignKeyName: "payments_project_id_fkey"
@@ -2963,6 +2970,35 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      v_payment_schedule_progress: {
+        Row: {
+          client_amount: number | null
+          due_on: string | null
+          label: string | null
+          outstanding_amount: number | null
+          paid_amount: number | null
+          project_id: string | null
+          quotation_id: string | null
+          schedule_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "payment_schedules_quotation_id_project_id_fkey"
+            columns: ["quotation_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "quotations"
+            referencedColumns: ["id", "project_id"]
+          },
+          {
+            foreignKeyName: "payment_schedules_quotation_id_project_id_fkey"
+            columns: ["quotation_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "v_quote_margins"
+            referencedColumns: ["quotation_id", "project_id"]
           },
         ]
       }

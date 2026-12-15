@@ -20,6 +20,11 @@ const ProjectVendorsPage = lazy(() => import('@/features/vendors/ProjectVendorsP
 const QuotesPage = lazy(() => import('@/features/quotes/QuotesPage'));
 const QuoteEditorPage = lazy(() => import('@/features/quotes/QuoteEditorPage'));
 const QuoteComparePage = lazy(() => import('@/features/quotes/QuoteComparePage'));
+const OverviewPage = lazy(() => import('@/features/overview/OverviewPage'));
+const PaymentsPage = lazy(() => import('@/features/payments/PaymentsPage'));
+const BudgetPage = lazy(() => import('@/features/budget/BudgetPage'));
+const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
+const DecisionsPage = lazy(() => import('@/features/decisions/DecisionsPage'));
 
 function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="text-muted">Loading…</p>}>{children}</Suspense>;
@@ -34,6 +39,16 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><ProjectVendorsPage /></Page>;
     case 'quotes':
       return <Page><QuotesPage /></Page>;
+    case 'overview':
+      return <Page><OverviewPage /></Page>;
+    case 'payments':
+      return <Page><PaymentsPage /></Page>;
+    case 'budget':
+      return <Page><BudgetPage /></Page>;
+    case 'tasks':
+      return <Page><TasksPage /></Page>;
+    case 'decisions':
+      return <Page><DecisionsPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }

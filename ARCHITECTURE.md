@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 2 (vendors, quotations, margin isolation). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 4 (payments, budget, tasks, decisions on top of Phase 2 vendors/quotes). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -132,7 +132,7 @@ Supabase rate-limits anonymous sign-ins **per IP**, and a whole reception hall c
 | Vendors | vendor_categories, vendors, vendor_contacts, vendor_portfolio, project_vendors, 🔒vendor_price_history |
 | Quotes | quotations, quotation_items, quotation_terms (inclusion/exclusion/term), payment_schedules, 🔒quotation_costs, 🔒quotation_item_costs, `v_quote_margins` |
 | Intake | whatsapp_intake_queue (raw evidence + `extracted` jsonb + approval trail) |
-| Money/ops | payments, 🔒vendor_payouts, budget_categories, budget_lines, `v_budget_lines`, tasks, task_assignees, decisions, audit_log |
+| Money/ops | payments, 🔒vendor_payouts, budget_categories, budget_lines, `v_budget_lines`, `v_payment_schedule_progress`, tasks, task_assignees, decisions, audit_log |
 | Guests | venues, events (`film_quota`, `reveal_at`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
 | Games/TV | games, game_questions, 🔒game_answer_keys, game_responses, display_keys, display_sessions |
 | Camera | guest_captures |
@@ -221,7 +221,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–004). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–005). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -234,6 +234,9 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **2026-12-16, Phase 2.** Phases 2 and 4 are built in one session as two commits (user's call); Phase 3 (intake) stays next. Quote rollups (`quotation_items` → `client_subtotal`, `quotation_item_costs` → `vendor_subtotal`) and accept-time price history are **security invoker** triggers in `004_quote_helpers.sql`, so RLS still applies and no new SECURITY DEFINER exists. A quote with no line items keeps a manually entered lump-sum subtotal.
 - **2026-12-16, Phase 2.** Cost isolation in the UI is defence in depth: cost loaders in `features/quotes/cost-queries.ts` take `enabled = canSeeCosts(role)` and return before creating a request, and the cost panel only mounts for internal roles. RLS remains the gate. The pglite and pgTAP suites also fail if a vendor-cost column appears outside the four internal tables or a public view loses `security_invoker`.
 - **2026-12-16, Phase 2.** The generated types model `numeric` as `number`, not the string CLAUDE.md describes. `src/lib/money.ts` accepts both for reading (bigint paise, no float math) and `toDbNumber()` only serialises validated decimal text for writes.
+- **2026-12-16, Phase 4.** `005_payment_progress.sql` adds `v_payment_schedule_progress` (security invoker, client prices only) and hardens `decisions`: composite same-project FKs for `supersedes_id` and `related_quotation_id`, plus a `BEFORE INSERT` trigger that stamps `created_by`/`created_at` so the append-only log can't carry a spoofed author. The client also exports no update/delete for decisions (unit-tested), and the UI offers only "Supersede".
+- **2026-12-16, Phase 4.** Vendor payouts (the cost side of payments) follow the quote-cost pattern: `features/payments/payout-queries.ts` is inert unless `canSeeCosts(role)` and the panel mounts only for internal roles. Budget category `planned_amount` is a target; when it is 0 the category's planned figure is the sum of its lines. "Committed" is the client total of an *accepted* linked quotation (existing `v_budget_lines`).
+- **Known gaps (Phase 4).** (1) pgTAP `004_ops.test.sql` has not run (no Docker). (2) Task assignees list members as role + short id until `profiles` becomes readable to teammates (the Phase 1 gap). (3) Payment receipts are shown through 15-minute signed URLs; there is no inline preview. (4) The overview headcount reads `v_catering_headcount` and stays empty until Phase 5 RSVPs exist.
 - **Known gaps (Phase 2).** (1) The one-time `/legacy-starter` importer was skipped: that folder does not exist in the repo. (2) The manual client_admin network-tab check is pending until a Resend sending domain is verified. (3) pgTAP (`003_quote_margin_isolation.test.sql`) has not run: no Docker. (4) Vendor portfolio files are signed only for internal staff, because they live in the org-internal `_org/` area; clients see captions only.
 - **Known gaps (Phase 1).** (1) `profiles` is own-row-only RLS, so Settings shows other members as role + short id, not names; a later policy is needed. (2) Fraunces is named in the `invite` and `tv` themes but not bundled, so those headings fall back to Georgia until the font is self-hosted (needed for offline anyway). (3) The TV wall never prompts for a service-worker update; it picks one up on the next manual reload. (4) Owner sign-in is verified on the real project (email link + code via Resend). Custom SMTP currently uses Resend's test sender, which only emails the Resend account owner; a verified domain is required before any other HQ user (client_admin, family) can sign in. The Google provider is not configured.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.

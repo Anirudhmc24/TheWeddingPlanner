@@ -48,13 +48,13 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [ ] Tests: schema → form mapping, share-inbox `payloadFromFormData`, fixture-based extraction parsing (no live API calls in CI)
 - **Gate:** standard + manual on an Android phone: WhatsApp → Share → Wedding HQ → intake row → approve → vendor + quote created.
 
-## Phase 4: Payments, budget, tasks, decisions
-- Migration `005_payment_progress.sql` (schedule progress view + decisions hardening), then the items below.
-- [ ] Payments (receipts to hq-files `receipts/`), schedule progress per quote (paid vs due), internal vendor payouts view
-- [ ] Budget: categories, lines linked to quotes, `v_budget_lines` rollup (planned / committed / paid)
-- [ ] Tasks with assignees (users or names), due dates, filters; decisions log (append-only, "supersedes")
-- [ ] Overview dashboard: due-soon payments, overdue tasks, headcount snapshot
-- **Gate:** standard + money math tests; decisions are uneditable via the UI and via the API.
+## Phase 4: Payments, budget, tasks, decisions ✅
+- [x] Migration `005_payment_progress.sql` (applied to production 2026-12-16): `v_payment_schedule_progress`, composite same-project FKs on `decisions`, server-stamped `created_by`/`created_at`
+- [x] Payments (receipts to hq-files `receipts/`), schedule progress per quote (paid vs due), internal vendor payouts view
+- [x] Budget: categories, lines linked to quotes, `v_budget_lines` rollup (planned / committed / paid)
+- [x] Tasks with assignees (users or names), due dates, filters; decisions log (append-only, "supersedes")
+- [x] Overview dashboard: due-soon payments, overdue tasks, headcount snapshot
+- **Gate:** typecheck ✔ · vitest 103/103 ✔ (money math, progress, rollup, filters, decision chains, inert payout loaders) · test:db ✔ (family/viewer write rights, progress view, decisions append-only + no cross-project supersede + spoof-proof author) · build ✔ · browser check with mocked Supabase ✔ (all 11 HQ screens render for owner and client_admin; client requests no cost table and sees no payouts; decisions UI has no edit/delete) · pgTAP ⏳ (no Docker; `004_ops.test.sql` written, not run).
 
 ## Phase 5: Guest portal core
 - [ ] HQ: guests/households CRUD + CSV import, invitations per event, `issue_invite_token` bulk export (CSV / WhatsApp links, shown once)

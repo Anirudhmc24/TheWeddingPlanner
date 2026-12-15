@@ -317,5 +317,48 @@ const loose = (await db.query(`select c.relname from pg_class c join pg_namespac
     and not coalesce('security_invoker=true' = any(c.reloptions), false)`)).rows;
 ok(loose.length === 0, `every public view is security_invoker${loose.length ? ': ' + loose.map((r) => r.relname) : ''}`);
 
+// --- Phase 4: payments, tasks, progress view, append-only decisions -----------------
+const p4 = await as(OWNER, false, async () => {
+  const sched = (await db.query(`select id from payment_schedules where quotation_id = $1`, [p2.q])).rows[0].id;
+  await db.query(`insert into payments (project_id, vendor_id, quotation_id, payment_schedule_id, amount, paid_on, method)
+    values ($1, $2, $3, $4, 2000, current_date, 'upi')`, [P, ids.v, p2.q, sched]);
+  // Fixed id and no RETURNING: the SELECT policy can't see a row created by the same statement.
+  const other = '00000000-0000-4000-8000-000000000102';
+  await db.query(`insert into projects (id, org_id, name, slug) values ($1, $2, 'Other Event', 'other-event')`, [other, ORG]);
+  const foreign = (await db.query(`insert into decisions (project_id, title) values ($1, 'Elsewhere') returning id`, [other])).rows[0].id;
+  const d1 = (await db.query(`insert into decisions (project_id, title) values ($1, 'Pick the venue') returning id`, [P])).rows[0].id;
+  const d2 = (await db.query(`insert into decisions (project_id, title, supersedes_id, created_by)
+    values ($1, 'Changed our mind', $2, $3) returning id, created_by`, [P, d1, CLIENT])).rows[0];
+  ok(d2.created_by === OWNER, 'decisions: created_by is stamped server-side (spoofed value ignored)');
+  ok(await fails(`insert into decisions (project_id, title, supersedes_id) values ($1, 'x', $2)`, [P, foreign]),
+    'decisions: cannot supersede a decision from another project');
+  ok(await fails(`update decisions set title = 'edited' where id = $1`, [d1]), 'decisions: owner cannot update');
+  ok(await fails(`delete from decisions where id = $1`, [d1]), 'decisions: owner cannot delete');
+  ok(await count(`select count(*) n from v_payment_schedule_progress where paid_amount = 2000 and outstanding_amount = 3000`) === 1,
+    'progress view: paid 2000, outstanding 3000');
+  return { d1 };
+});
+
+for (const [who, uid] of [['client_admin', CLIENT], ['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    ok(await count(`select count(*) n from v_payment_schedule_progress where paid_amount = 2000`) === 1, `${who} reads schedule progress`);
+    ok(await count(`select count(*) n from payments`) >= 1, `${who} reads payments`);
+    ok(await count(`select count(*) n from vendor_payouts`) === 0, `${who} reads 0 vendor_payouts`);
+    ok(await fails(`update decisions set title = 'x'`) && await fails(`delete from decisions`), `${who} cannot update or delete decisions`);
+  });
+}
+for (const [who, uid, canWrite] of [['client_admin', CLIENT, true], ['family', FAMILY, true], ['viewer', VIEWER, false]]) {
+  await as(uid, false, async () => {
+    const pay = !(await fails(`insert into payments (project_id, amount, paid_on, method) values ($1, 100, current_date, 'cash')`, [P]));
+    const task = !(await fails(`insert into tasks (project_id, title) values ($1, 'Call the florist')`, [P]));
+    const dec = !(await fails(`insert into decisions (project_id, title) values ($1, 'Go with lilies')`, [P]));
+    ok(pay === canWrite && task === canWrite && dec === canWrite, `${who} ${canWrite ? 'can' : 'cannot'} write payments, tasks and decisions`);
+  });
+}
+await as(ROGUE, true, async () => {
+  ok(await count(`select count(*) n from payments`) === 0 && await count(`select count(*) n from decisions`) === 0,
+    'anonymous "owner" reads no payments or decisions');
+});
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
