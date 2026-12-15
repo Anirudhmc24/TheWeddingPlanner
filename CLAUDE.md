@@ -51,6 +51,10 @@ services/media-worker/    Python 3.12 FTP(S) ingest + embed API (Docker, VPS/Fly
 - **`/e/:slug/tv` = ambient wall:** dark, 24px+ type, no interactive controls, readable from 10m.
 - The theme comes from `data-theme` on the layout root. Never set a theme inside a feature component.
 - **Tokens beat the `frontend-design` skill.** `src/styles/index.css` tokens and the semantic utilities take precedence over that skill's palette, font and layout suggestions. Any visual customization for `/invite` or `/tv` (new colors, fonts, radii, spacing) goes through the tokens (add or change a `--wh-*` variable under its `data-theme`), never hard-coded in component styles. Use the skill for composition, hierarchy and motion, not to bypass the tokens.
+- **`vercel-react-best-practices` is client-side only here.** This is a Vite SPA, not Next.js. Use its `async-*`, `bundle-*`, `client-*` and re-render rules. Ignore its RSC, Server Actions, `next/*` and server-side guidance (our server side is Supabase RLS + Edge Functions).
+
+## Docs lookup: always use Context7
+Always use the `context7` MCP server (resolve the library id, then query docs) **before configuring or writing code against Supabase, Tailwind, or PWA APIs** (`supabase-js`, Supabase Auth/Storage/Realtime/Edge Functions, Tailwind 4, `vite-plugin-pwa`, Workbox, Web Push, the Web App Manifest). These libraries are newer than model training data (Tailwind 4, `vite-plugin-pwa` 2, Vite 8), so don't rely on memory for their config or option names. If Context7 is unavailable, say so and fall back to the official docs.
 
 ## NON-NEGOTIABLE security invariants
 1. **Anonymous ≠ HQ.** Guests and TV walls are anonymous users with the `authenticated` role. Every HQ policy must use the `private.*` helpers (`is_org_internal`, `is_project_internal`, `can_read_project`, `can_edit_project`, `is_org_reader`, `can_read_vendor`), which all enforce `is_anonymous = false`. Never write `using (true)` or a bare `to authenticated` policy.
