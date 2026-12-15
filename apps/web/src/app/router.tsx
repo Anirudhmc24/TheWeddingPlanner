@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { RequireHqSession } from '@/features/auth/RequireHqSession';
@@ -14,6 +14,30 @@ import { HQ_SECTIONS, INVITE_SECTIONS, type HqSection, type InviteSection } from
 import { RouteShell } from './RouteShell';
 
 const SettingsPage = lazy(() => import('@/features/projects/SettingsPage'));
+const VendorDirectoryPage = lazy(() => import('@/features/vendors/VendorDirectoryPage'));
+const VendorDetailPage = lazy(() => import('@/features/vendors/VendorDetailPage'));
+const ProjectVendorsPage = lazy(() => import('@/features/vendors/ProjectVendorsPage'));
+const QuotesPage = lazy(() => import('@/features/quotes/QuotesPage'));
+const QuoteEditorPage = lazy(() => import('@/features/quotes/QuoteEditorPage'));
+const QuoteComparePage = lazy(() => import('@/features/quotes/QuoteComparePage'));
+
+function Page({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<p className="text-muted">Loading…</p>}>{children}</Suspense>;
+}
+
+/** Page for a project section; sections still waiting on their phase render a shell. */
+function sectionElement(section: HqSection): ReactNode {
+  switch (section) {
+    case 'settings':
+      return <Page><SettingsPage /></Page>;
+    case 'vendors':
+      return <Page><ProjectVendorsPage /></Page>;
+    case 'quotes':
+      return <Page><QuotesPage /></Page>;
+    default:
+      return <RouteShell title={section} phase={HQ_PHASE[section]} />;
+  }
+}
 
 /** Which PLAN.md phase replaces each shell. Swap a shell for a lazy() page when its phase lands. */
 const HQ_PHASE: Record<HqSection, string> = {
@@ -65,24 +89,16 @@ export const router = createBrowserRouter([
                 element: <HqLayout />,
                 children: [
                   { index: true, element: <DefaultProjectRedirect /> },
-                  { path: 'vendors', element: <RouteShell title="Vendor directory (org-wide)" phase="Phase 2" /> },
+                  { path: 'vendors', element: <Page><VendorDirectoryPage /></Page> },
+                  { path: 'vendors/:vendorId', element: <Page><VendorDetailPage /></Page> },
                   { path: 'intake', element: <RouteShell title="WhatsApp intake" phase="Phase 3" /> },
                   {
                     path: 'p/:projectId',
                     children: [
                       { index: true, element: <Navigate to="overview" replace /> },
-                      ...HQ_SECTIONS.map((section) => ({
-                        path: section,
-                        element:
-                          section === 'settings' ? (
-                            <Suspense fallback={<p className="text-muted">Loading…</p>}>
-                              <SettingsPage />
-                            </Suspense>
-                          ) : (
-                            <RouteShell title={section} phase={HQ_PHASE[section]} />
-                          ),
-                      })),
-                      { path: 'quotes/compare', element: <RouteShell title="Compare quotes" phase="Phase 2" /> },
+                      ...HQ_SECTIONS.map((section) => ({ path: section, element: sectionElement(section) })),
+                      { path: 'quotes/compare', element: <Page><QuoteComparePage /></Page> },
+                      { path: 'quotes/:quoteId', element: <Page><QuoteEditorPage /></Page> },
                     ],
                   },
                 ],

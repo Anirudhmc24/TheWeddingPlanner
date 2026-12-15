@@ -85,6 +85,13 @@ export const paths = {
   hqProject: (projectId: string, section: HqSection = 'overview') =>
     `/hq/p/${encodeURIComponent(projectId)}/${section}`,
   hqVendorDirectory: () => '/hq/vendors',
+  hqVendor: (vendorId: string) => `/hq/vendors/${encodeURIComponent(vendorId)}`,
+  hqQuote: (projectId: string, quoteId: string) =>
+    `/hq/p/${encodeURIComponent(projectId)}/quotes/${encodeURIComponent(quoteId)}`,
+  hqQuoteCompare: (projectId: string, quoteIds: readonly string[] = []) => {
+    const base = `/hq/p/${encodeURIComponent(projectId)}/quotes/compare`;
+    return quoteIds.length ? `${base}?q=${quoteIds.map(encodeURIComponent).join(',')}` : base;
+  },
   hqIntakeShared: () => '/hq/intake?shared=1',
   invite: (token: string, section: InviteSection = 'home') =>
     section === 'home'

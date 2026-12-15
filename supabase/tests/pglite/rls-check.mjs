@@ -7,7 +7,7 @@
 // auth.uid()/auth.jwt(), auth.users, storage.objects/buckets.
 import { PGlite } from '@electric-sql/pglite';
 import { vector } from '@electric-sql/pglite/vector';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -51,8 +51,9 @@ const count = async (sql, params = []) => Number((await db.query(sql, params)).r
 const fails = async (sql, params = []) => { try { await db.query(sql, params); return false; } catch { return true; } };
 
 await db.exec(STUBS);
-for (const f of ['supabase/migrations/001_initial_schema.sql', 'supabase/migrations/002_v1_seed.sql',
-                 'supabase/migrations/003_project_brand_config.sql', 'supabase/seed.sql']) {
+const migrationFiles = readdirSync(join(root, 'supabase/migrations')).filter((f) => f.endsWith('.sql')).sort()
+  .map((f) => `supabase/migrations/${f}`);
+for (const f of [...migrationFiles, 'supabase/seed.sql']) {
   try { await db.exec(readFileSync(join(root, f), 'utf8')); console.log(`applied ${f}`); }
   catch (e) { console.error(`FAILED applying ${f}: ${e.message}`); process.exit(1); }
 }
@@ -245,6 +246,76 @@ await as(CLIENT, false, async () => {
   await db.query(`insert into storage.objects (bucket_id, name) values ('hq-files', $1)`, [`${ORG}/${P}/receipts/r.pdf`]);
   ok(true, 'client_admin writes hq-files receipts/');
 });
+
+// --- Phase 2: margin isolation for every client role -----------------------------
+const FAMILY = '10000000-0000-4000-8000-000000000006';
+const VIEWER = '10000000-0000-4000-8000-000000000007';
+await db.query(`insert into auth.users (id, email) values ($1, 'family@example.com'), ($2, 'viewer@example.com')`, [FAMILY, VIEWER]);
+await db.query(`insert into project_members (project_id, user_id, role) values ($1, $2, 'family'), ($1, $3, 'viewer')`, [P, FAMILY, VIEWER]);
+
+const p2 = await as(OWNER, false, async () => {
+  const unlinked = (await db.query(`insert into vendors (org_id, name) values ($1, 'Unlinked Florist') returning id`, [ORG])).rows[0].id;
+  const q = (await db.query(`insert into quotations (project_id, vendor_id, title) values ($1, $2, 'Decor') returning id`, [P, ids.v])).rows[0].id;
+  const i1 = (await db.query(`insert into quotation_items (project_id, quotation_id, description, qty, client_unit_price)
+    values ($1, $2, 'Stage', 2, 5000) returning id`, [P, q])).rows[0].id;
+  await db.query(`insert into quotation_items (project_id, quotation_id, description, qty, client_unit_price)
+    values ($1, $2, 'Arch', 1, 2500)`, [P, q]);
+  await db.query(`insert into quotation_item_costs (item_id, project_id, vendor_unit_cost) values ($1, $2, 4000)`, [i1, P]);
+  await db.query(`insert into quotation_terms (project_id, quotation_id, kind, body) values ($1, $2, 'inclusion', 'Setup')`, [P, q]);
+  await db.query(`insert into payment_schedules (project_id, quotation_id, label, client_amount) values ($1, $2, 'Advance', 5000)`, [P, q]);
+  ok(await count(`select count(*) n from quotations where id = $1 and client_subtotal = 12500`, [q]) === 1,
+    'rollup: client_subtotal follows items');
+  ok(await count(`select count(*) n from quotation_costs where quotation_id = $1 and vendor_subtotal = 8000`, [q]) === 1,
+    'rollup: vendor_subtotal follows item costs');
+  const dup = (await db.query(`select duplicate_quotation_version($1) id`, [q])).rows[0].id;
+  ok(await count(`select count(*) n from quotations where id = $1 and version = 2 and status = 'draft' and client_subtotal = 12500`, [dup]) === 1,
+    'duplicate_quotation_version makes draft v2 with the same subtotal');
+  ok(await count(`select count(*) n from quotation_items where quotation_id = $1`, [dup]) === 2, 'duplicate copies items');
+  ok(await count(`select count(*) n from quotation_costs where quotation_id = $1 and vendor_subtotal = 8000`, [dup]) === 1, 'duplicate copies costs');
+  ok(await count(`select count(*) n from quotation_terms where quotation_id = $1`, [dup]) === 1
+     && await count(`select count(*) n from payment_schedules where quotation_id = $1`, [dup]) === 1, 'duplicate copies terms and schedule');
+  await db.query(`update quotations set status = 'accepted' where id = $1`, [q]);
+  ok(await count(`select count(*) n from vendor_price_history where source_quotation_id = $1`, [q]) === 2,
+    'accepting a quote writes price history');
+  return { unlinked, q };
+});
+
+for (const [who, uid] of [['client_admin', CLIENT], ['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    ok(await count(`select count(*) n from quotations`) >= 1, `${who} reads quotations`);
+    ok(await count(`select count(*) n from quotation_items where client_unit_price > 0`) >= 1, `${who} reads quotation_items (client prices)`);
+    for (const t of ['quotation_costs', 'quotation_item_costs', 'v_quote_margins', 'vendor_price_history', 'vendor_payouts']) {
+      ok(await count(`select count(*) n from ${t}`) === 0, `${who} reads 0 rows from ${t}`);
+    }
+    ok(await fails(`insert into quotation_costs (quotation_id, project_id, vendor_subtotal) values ($1, $2, 1)`, [p2.q, P]) , `${who} cannot insert quotation_costs`);
+    ok(await fails(`insert into vendor_payouts (project_id, vendor_id, amount, paid_on, method) values ($1, $2, 1, current_date, 'upi')`, [P, ids.v]),
+      `${who} cannot insert vendor_payouts`);
+    ok(await updatedRows(`update quotation_costs set vendor_subtotal = 1`) === 0, `${who} cannot update quotation_costs`);
+    ok(await count(`select count(*) n from vendors where id = $1`, [p2.unlinked]) === 0, `${who} cannot see an unlinked vendor`);
+    ok(await fails(`select duplicate_quotation_version($1)`, [p2.q]), `${who} cannot call duplicate_quotation_version`);
+  });
+}
+for (const [who, uid] of [['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    ok(await fails(`insert into quotations (project_id, vendor_id, title) values ($1, $2, 'x')`, [P, ids.v]), `${who} cannot write quotations`);
+  });
+}
+await as(OWNER, false, async () => {
+  await db.query(`insert into project_vendors (project_id, vendor_id) values ($1, $2)`, [P, p2.unlinked]);
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from vendors where id = $1`, [p2.unlinked]) === 1, 'linking via project_vendors makes a vendor visible');
+});
+
+// --- catalog guards ------------------------------------------------------------
+const costCols = (await db.query(`select table_name from information_schema.columns
+  where table_schema = 'public' and column_name ~ '^(vendor_cost|vendor_unit_cost|vendor_subtotal|vendor_tax_pct)'
+    and table_name not in ('quotation_costs','quotation_item_costs','vendor_payouts','vendor_price_history','v_quote_margins')`)).rows;
+ok(costCols.length === 0, `no vendor cost column outside the internal tables${costCols.length ? ': ' + costCols.map((r) => r.table_name) : ''}`);
+const loose = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  where n.nspname = 'public' and c.relkind = 'v'
+    and not coalesce('security_invoker=true' = any(c.reloptions), false)`)).rows;
+ok(loose.length === 0, `every public view is security_invoker${loose.length ? ': ' + loose.map((r) => r.relname) : ''}`);
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

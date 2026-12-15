@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 1 (HQ auth + shells). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 2 (vendors, quotations, margin isolation). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -42,9 +42,11 @@ All URLs are built through `apps/web/src/app/paths.ts`. Never hand-write paths.
 | `/` | — | → `/hq` |
 | `/hq` | HQ user | `get_default_project()` → redirect to `/hq/p/:id/overview` |
 | `/hq/vendors` | org staff (clients see linked vendors) | Org-wide vendor directory |
+| `/hq/vendors/:vendorId` | same | Vendor detail: contacts, portfolio, Maps link, internal price history |
 | `/hq/intake?shared=1\|error` | org staff | WhatsApp intake queue; landing page for shared payloads |
 | `/hq/p/:projectId/:section` | project member | `overview vendors quotes intake payments budget tasks decisions guests rsvp events announcements games photos gifts settings` |
-| `/hq/p/:projectId/quotes/compare` | project member | Side-by-side quote comparison |
+| `/hq/p/:projectId/quotes/:quoteId` | project member (edit: internal) | Quote editor; the internal cost panel renders only for org staff |
+| `/hq/p/:projectId/quotes/compare?q=a,b` | project member | Side-by-side quote comparison (up to 6) |
 | `/share-target` (POST) | — (SW) | Android share → IndexedDB `share-inbox` → 303 `/hq/intake?shared=1` |
 | `/invite/:token[/section]` | guest (anonymous + `claim_invite`) | `home schedule rsvp menu games camera vault gifts wishes` |
 | `/e/:projectSlug/tv?k=<displayKey>` | display (anonymous + `claim_display`) | Projector wall |
@@ -153,6 +155,7 @@ Child tables carry `project_id` and use **composite foreign keys** `(parent_id, 
 | `match_my_photos(solo_only, threshold, limit)` | guest | |
 | `withdraw_biometric_consent(guest?)` | guest, or internal staff on request | |
 | `purge_expired_biometrics()` | service role / pg_cron | |
+| `duplicate_quotation_version(quotation)` | internal staff | invoker; copies items, costs, terms and schedule as the next draft version |
 
 ## 6. Camera-to-cloud (C2C) ingest
 
@@ -218,16 +221,20 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001, 002, 003). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–004). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
 - **2026-12-16.** Production Supabase project recreated in Mumbai (ap-south-1); the empty Frankfurt project was discarded. Anonymous sign-ins enabled; anon rate limit raised for venue Wi-Fi.
 - **2026-12-16, Phase 0.** No Docker on the dev machine, so `npx supabase test db` (pgTAP) hasn't run yet. The PGlite gate (`npm run test:db`, 51 checks) runs the real migrations on Postgres + pgvector, but against *stand-ins* for the auth and storage schemas. Run pgTAP before the first production push.
 - **2026-12-16, Phase 1.** Auth state is isolated per surface: `getSupabase('hq'|'guest'|'tv')` uses a separate `storageKey` each. `claim_invite` has no anonymity check, so a shared session would let a planner who previews an invite link bind their HQ account into `guest_sessions`. The HQ client also uses PKCE; guests and TVs never parse auth codes from the URL.
-- **2026-12-16, Phase 1.** `projects.brand_config` (migration 003) is **content only** (couple names, monogram, tagline, hashtag) and guest-readable through `projects_audience_read`. Never put secrets or colors/fonts in it; colors and fonts belong to the design tokens. Migration numbers shifted: quote helpers are now 004, `approve_intake` 005.
+- **2026-12-16, Phase 1.** `projects.brand_config` (migration 003) is **content only** (couple names, monogram, tagline, hashtag) and guest-readable through `projects_audience_read`. Never put secrets or colors/fonts in it; colors and fonts belong to the design tokens. Migration numbers shifted: quote helpers are now 004, `approve_intake` 006 (005 is the Phase 4 payment-progress migration).
 - **2026-12-16, Phase 1.** The guest magic-link bootstrap (PLAN Phase 5, bullet 2) was pulled forward, plus the invite and TV shells. The guest RSVP/schedule pages are still Phase 5.
 - **2026-12-16, Phase 1.** HQ sign-in is a magic link plus a 6-digit code (`signInWithOtp` + `verifyOtp`), and Google. `shouldCreateUser` stays true because the owner bootstrap trigger needs a first sign-in; anyone else who signs up lands on a "not on the wedding team" screen and has no database access.
+- **2026-12-16, Phase 2.** Phases 2 and 4 are built in one session as two commits (user's call); Phase 3 (intake) stays next. Quote rollups (`quotation_items` → `client_subtotal`, `quotation_item_costs` → `vendor_subtotal`) and accept-time price history are **security invoker** triggers in `004_quote_helpers.sql`, so RLS still applies and no new SECURITY DEFINER exists. A quote with no line items keeps a manually entered lump-sum subtotal.
+- **2026-12-16, Phase 2.** Cost isolation in the UI is defence in depth: cost loaders in `features/quotes/cost-queries.ts` take `enabled = canSeeCosts(role)` and return before creating a request, and the cost panel only mounts for internal roles. RLS remains the gate. The pglite and pgTAP suites also fail if a vendor-cost column appears outside the four internal tables or a public view loses `security_invoker`.
+- **2026-12-16, Phase 2.** The generated types model `numeric` as `number`, not the string CLAUDE.md describes. `src/lib/money.ts` accepts both for reading (bigint paise, no float math) and `toDbNumber()` only serialises validated decimal text for writes.
+- **Known gaps (Phase 2).** (1) The one-time `/legacy-starter` importer was skipped: that folder does not exist in the repo. (2) The manual client_admin network-tab check is pending until a Resend sending domain is verified. (3) pgTAP (`003_quote_margin_isolation.test.sql`) has not run: no Docker. (4) Vendor portfolio files are signed only for internal staff, because they live in the org-internal `_org/` area; clients see captions only.
 - **Known gaps (Phase 1).** (1) `profiles` is own-row-only RLS, so Settings shows other members as role + short id, not names; a later policy is needed. (2) Fraunces is named in the `invite` and `tv` themes but not bundled, so those headings fall back to Georgia until the font is self-hosted (needed for offline anyway). (3) The TV wall never prompts for a service-worker update; it picks one up on the next manual reload. (4) Owner sign-in is verified on the real project (email link + code via Resend). Custom SMTP currently uses Resend's test sender, which only emails the Resend account owner; a verified domain is required before any other HQ user (client_admin, family) can sign in. The Google provider is not configured.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.

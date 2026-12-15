@@ -32,23 +32,24 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - **Gate:** standard + browser checks (mocked Supabase, 43/43) ✔ · owner email sign-in on the real project lands on `/hq/p/<id>/overview` with the Owner badge ✔ (2026-12-16).
 - **Auth setup (done):** custom SMTP via Resend (test sender `onboarding@resend.dev`, which only delivers to the Resend account email), redirect URL `http://localhost:5173/**`, both email templates carry `{{ .Token }}` + link, anonymous sign-ins on. **Before the client/family sign in (Phase 2 gate):** verify a sending domain in Resend and change the Sender email; add the Vercel origin to the redirect URLs at deploy. Google provider intentionally skipped (the button errors until configured).
 
-## Phase 2: Vendors and quotations (margin isolation)
-- [ ] `src/lib/money.ts` (decimal-safe INR parse/format/sum, GST) + tests
-- [ ] Vendor directory (org-wide): list/filter by category, detail with contacts, portfolio (hq-files `_org/vendors/`), Maps link, internal price history
-- [ ] Quotes: CRUD with items, terms (inclusion/exclusion/term) and payment schedule; internal cost panel (only for internal roles; the hook must not even fetch for clients)
-- [ ] `quotes/compare`: side-by-side by category, client_total; margin column only when `v_quote_margins` returns rows
-- [ ] Migration `004_quote_helpers.sql` (if needed): `duplicate_quotation_version()`
-- [ ] RLS cases: family/viewer read quotes but no costs; client can't see a vendor not linked to their project
-- **Gate:** standard + manual: sign in as a client_admin test user and confirm the network tab shows no `vendor_cost` anywhere.
+## Phase 2: Vendors and quotations (margin isolation) ✅ (manual gate pending)
+- [x] `src/lib/money.ts` (decimal-safe INR parse/format/sum, GST) + tests
+- [x] Vendor directory (org-wide): list/filter by category, detail with contacts, portfolio (hq-files `_org/vendors/`), Maps link, internal price history
+- [x] Quotes: CRUD with items, terms (inclusion/exclusion/term) and payment schedule; internal cost panel (only for internal roles; the hook must not even fetch for clients)
+- [x] `quotes/compare`: side-by-side by category, client_total; margin column only when `v_quote_margins` returns rows
+- [x] Migration `004_quote_helpers.sql` (applied to production 2026-12-16): `duplicate_quotation_version()`, subtotal rollup triggers, price history on accept
+- [x] RLS cases: family/viewer read quotes but no costs; client can't see a vendor not linked to their project
+- **Gate:** typecheck ✔ · vitest 76/76 ✔ · test:db ✔ (incl. client_admin/family/viewer cost isolation + catalog guards) · build ✔ · browser check with mocked Supabase ✔ (client_admin requests no cost table and sees no cost UI; owner does) · pgTAP ⏳ (no Docker; `003_quote_margin_isolation.test.sql` written, not run) · **manual client_admin network-tab check ⏳** (blocked until a Resend sending domain is verified, so no client account can sign in yet).
 
 ## Phase 3: WhatsApp AI intake + share target
-- [ ] Migration `005_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
+- [ ] Migration `006_approve_intake.sql`: `approve_intake(intake_id, payload jsonb)`, transactional and internal-only, links created ids
 - [ ] `intake-extract` Edge Function: `@anthropic-ai/sdk`, `claude-haiku-5-5`, structured outputs JSON schema (vendor, contacts, items[], taxes, dates, terms, payment schedule, confidence notes), image + PDF document blocks, `stop_reason` check, retries with `attempts`. Load the **claude-api skill** before writing it.
 - [ ] `/hq/intake`: paste box, file upload (hq-files `internal/intake/`), share-inbox drain (`?shared=1`), queue list with Realtime status, review/edit form beside the raw evidence, approve/reject
 - [ ] Tests: schema → form mapping, share-inbox `payloadFromFormData`, fixture-based extraction parsing (no live API calls in CI)
 - **Gate:** standard + manual on an Android phone: WhatsApp → Share → Wedding HQ → intake row → approve → vendor + quote created.
 
 ## Phase 4: Payments, budget, tasks, decisions
+- Migration `005_payment_progress.sql` (schedule progress view + decisions hardening), then the items below.
 - [ ] Payments (receipts to hq-files `receipts/`), schedule progress per quote (paid vs due), internal vendor payouts view
 - [ ] Budget: categories, lines linked to quotes, `v_budget_lines` rollup (planned / committed / paid)
 - [ ] Tasks with assignees (users or names), due dates, filters; decisions log (append-only, "supersedes")

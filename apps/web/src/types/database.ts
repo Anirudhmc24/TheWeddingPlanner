@@ -3011,6 +3011,10 @@ export type Database = {
           project_slug: string
         }[]
       }
+      duplicate_quotation_version: {
+        Args: { p_quotation: string }
+        Returns: string
+      }
       get_default_project: { Args: Record<PropertyKey, never>; Returns: string }
       issue_display_key: {
         Args: { p_label: string; p_project_id: string }

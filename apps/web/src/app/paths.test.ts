@@ -21,6 +21,13 @@ describe('route contract', () => {
     expect(paths.hqProject('abc', 'quotes')).toBe('/hq/p/abc/quotes');
   });
 
+  it('builds vendor and quote paths', () => {
+    expect(paths.hqVendor('v1')).toBe('/hq/vendors/v1');
+    expect(paths.hqQuote('p1', 'q1')).toBe('/hq/p/p1/quotes/q1');
+    expect(paths.hqQuoteCompare('p1')).toBe('/hq/p/p1/quotes/compare');
+    expect(paths.hqQuoteCompare('p1', ['a', 'b'])).toBe('/hq/p/p1/quotes/compare?q=a,b');
+  });
+
   it('builds invite paths and encodes tokens', () => {
     expect(paths.invite('tok_en-1234567890123456')).toBe('/invite/tok_en-1234567890123456');
     expect(paths.invite('t', 'gifts')).toBe('/invite/t/gifts');
