@@ -1,5 +1,12 @@
 {
   "skills": {
+    "anthropic-api-guide": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "18c413ab21bf4ad8392cef7dd53c50995d913d01a9bf3e36f226ef9f8812a609",
+      "skillPath": "skills/claude-api/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
     "code-simplifier": {
       "commit": "c6bfe453920f579a497019f3b03e8adbf182c32d",
       "computedHash": "5d7c3f26d04fda382c378cbf1447037ef53a3ef929dd4e09d72005861d8e6a59",
