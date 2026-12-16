@@ -56,13 +56,13 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Overview dashboard: due-soon payments, overdue tasks, headcount snapshot
 - **Gate:** typecheck ✔ · vitest 103/103 ✔ (money math, progress, rollup, filters, decision chains, inert payout loaders) · test:db ✔ (family/viewer write rights, progress view, decisions append-only + no cross-project supersede + spoof-proof author) · build ✔ · browser check with mocked Supabase ✔ (all 11 HQ screens render for owner and client_admin; client requests no cost table and sees no payouts; decisions UI has no edit/delete) · pgTAP ⏳ (no Docker; `004_ops.test.sql` written, not run).
 
-## Phase 5: Guest portal, RSVP, travel, UPI blessings, TV wall ✅ (manual gate pending)
+## Phase 5: Guest portal, RSVP, travel, UPI blessings, TV wall ✅
 - [x] Migrations `007`–`010` (RSVP guard, guest read hardening, `guest_travel`, display wall RPCs), applied to production 2026-12-16
 - [x] HQ: events/venues CRUD, guests/households + CSV import, invitations per event, invite-link export (shown once), travel requests, `/hq/rsvp` headcount
 - [x] `/invite/:token/*`: home, schedule (venues + Maps), RSVP per household member with dietary, travel & stay, menu
 - [x] Pulled forward from Phase 11: UPI QR + `upi://pay` card, wish form, HQ wish moderation
 - [x] Pulled forward from Phase 6: `/e/:slug/tv` with `claim_display` (schedule, RSVP counts, approved wishes)
-- **Gate:** vitest 222/222 ✔ · test:db ✔ · browser check with mocked Supabase ✔ (7 guest pages at 360px, TV at 1920×1080, 4 HQ pages) · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `006_guest_portal.test.sql` written, not run) · manual phone → RSVP → HQ check ⏳.
+- **Gate:** vitest 222/222 ✔ · test:db ✔ · browser check with mocked Supabase ✔ (7 guest pages at 360px, TV at 1920×1080, 4 HQ pages) · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `006_guest_portal.test.sql` written, not run) · manual check of invite, RSVP headcount in HQ and TV wall ✔ (verified by the owner, 2026-12-16) · UPI card in a real UPI app ⏳.
 
 ## Phase 5b: Announcements and push
 - [ ] Announcements: HQ compose/publish; guest Realtime banner; `push-send` (VAPID) + subscribe flow; **"Copy for WhatsApp Broadcast"** formatter (`src/lib/whatsapp.ts` + tests)

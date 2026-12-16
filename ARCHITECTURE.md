@@ -253,6 +253,7 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **2026-12-16, TV RLS.** `011_tv_rls_tighten.sql` closes Phase 5 gap (3): displays read only `is_public` events and their menus, and lose their `projects` row entirely (column privileges can't separate displays from guests or HQ, which share the `authenticated` role). The wall header comes from `display_project()`; guests keep the row for `upi_id`.
 - **Known gaps (TV RLS).** (1) pgTAP `007_tv_rls_tighten.test.sql` has not run (no Docker). (2) `venues`, published `announcements`, non-draft `games` and approved wall `guest_captures` are still project-wide for displays, including rows tied to invitation-only events.
 - **2026-12-16, UPI constraint.** The `projects.upi_id` check from 001 used `{2,256}`, above Postgres' 255 regex repetition limit, so every non-null write failed. `012_fix_upi_id_constraint.sql` recreates it with `{2,255}`. pgTAP `008_upi_id_constraint.test.sql` has not run (no Docker).
+- **2026-12-16, Phase 5 manual gate.** The owner verified the invite flow, the RSVP headcount and the TV wall by hand, closing Phase 5 gap (2) for those paths. Still open: gap (5), the UPI card in a real UPI app, and the pgTAP runs.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
 
