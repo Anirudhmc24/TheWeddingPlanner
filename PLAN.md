@@ -64,11 +64,11 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Pulled forward from Phase 6: `/e/:slug/tv` with `claim_display` (schedule, RSVP counts, approved wishes)
 - **Gate:** vitest 222/222 ✔ · test:db ✔ · browser check with mocked Supabase ✔ (7 guest pages at 360px, TV at 1920×1080, 4 HQ pages) · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `006_guest_portal.test.sql` written, not run) · manual check of invite, RSVP headcount in HQ and TV wall ✔ (verified by the owner, 2026-12-16) · UPI card in a real UPI app ⏳.
 
-## Phase 5b: Announcements and push (built; not deployed, live gate pending)
+## Phase 5b: Announcements and push (built; push not deployed, live gate pending)
 - [x] Announcements: HQ compose/publish; guest Realtime banner; `push-send` (VAPID) + subscribe flow; **"Copy for WhatsApp Broadcast"** formatter (`src/lib/whatsapp.ts` + tests)
 - [x] WhatsApp invitation and RSVP reminder messages (English / Hinglish); reminders mint an additional invite link
-- [x] Migrations `014`–`016` (announcement scoping incl. TV, additional invite links, push). **Not yet applied to production.**
-- [ ] Deploy, in this order: (1) `014`–`016` to production, (2) `npm run db:types:remote` and delete `apps/web/src/types/pending-rpc.ts`, (3) VAPID secrets + deploy `push-send`, (4) `VITE_VAPID_PUBLIC_KEY` + deploy the web app
+- [x] Migrations `014`–`016` (announcement scoping incl. TV, additional invite links, push), applied to production 2026-12-16; types regenerated
+- [ ] Finish deploying push: VAPID secrets + deploy `push-send`, then `VITE_VAPID_PUBLIC_KEY` in Vercel and redeploy the web app
 - **Gate:** vitest 306/306 ✔ · test:db ✔ · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `010_announcements_links_push.test.sql` written, not run) · browser check of the new screens ⏳ · published announcement shows up within 2 s on a second device ⏳ · push received and tapped through on Android and an installed iPhone web app ⏳.
 
 ## Phase 6: Games

@@ -14,6 +14,36 @@ export type Database = {
   }
   public: {
     Tables: {
+      announcement_push_dispatches: {
+        Row: {
+          announcement_id: string
+          claimed_at: string
+          claimed_by: string | null
+          project_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          announcement_id: string
+          claimed_at?: string
+          claimed_by?: string | null
+          project_id: string
+        }
+        Update: {
+          announcement_id?: string
+          claimed_at?: string
+          claimed_by?: string | null
+          project_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "announcement_push_dispatches_announcement_id_project_id_fkey"
+            columns: ["announcement_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "announcements"
+            referencedColumns: ["id", "project_id"]
+          },
+        ]
+      }
       announcements: {
         Row: {
           body: string | null
@@ -1057,6 +1087,7 @@ export type Database = {
         Row: {
           claim_count: number
           guest_id: string
+          id: string
           issued_at: string
           issued_by: string | null
           last_claimed_at: string | null
@@ -1068,6 +1099,7 @@ export type Database = {
         Insert: {
           claim_count?: number
           guest_id: string
+          id?: string
           issued_at?: string
           issued_by?: string | null
           last_claimed_at?: string | null
@@ -1078,6 +1110,7 @@ export type Database = {
         Update: {
           claim_count?: number
           guest_id?: string
+          id?: string
           issued_at?: string
           issued_by?: string | null
           last_claimed_at?: string | null
@@ -1089,7 +1122,7 @@ export type Database = {
           {
             foreignKeyName: "guest_invites_guest_id_fkey"
             columns: ["guest_id"]
-            isOneToOne: true
+            isOneToOne: false
             referencedRelation: "guests"
             referencedColumns: ["id"]
           },
@@ -2012,6 +2045,7 @@ export type Database = {
           id: string
           p256dh: string
           project_id: string
+          session_user_id: string | null
           user_id: string | null
         }
         ComputedFields: never
@@ -2023,6 +2057,7 @@ export type Database = {
           id?: string
           p256dh: string
           project_id: string
+          session_user_id?: string | null
           user_id?: string | null
         }
         Update: {
@@ -2033,15 +2068,16 @@ export type Database = {
           id?: string
           p256dh?: string
           project_id?: string
+          session_user_id?: string | null
           user_id?: string | null
         }
         Relationships: [
           {
-            foreignKeyName: "push_subscriptions_guest_id_fkey"
-            columns: ["guest_id"]
+            foreignKeyName: "push_subscriptions_guest_id_project_id_fkey"
+            columns: ["guest_id", "project_id"]
             isOneToOne: false
             referencedRelation: "guests"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "project_id"]
           },
           {
             foreignKeyName: "push_subscriptions_project_id_fkey"
@@ -2049,6 +2085,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "push_subscriptions_session_user_id_fkey"
+            columns: ["session_user_id"]
+            isOneToOne: false
+            referencedRelation: "guest_sessions"
+            referencedColumns: ["auth_user_id"]
           },
         ]
       }
@@ -3115,9 +3158,14 @@ export type Database = {
       }
     }
     Functions: {
+      add_invite_token: { Args: { p_guest_id: string }; Returns: string }
       approve_intake: {
         Args: { p_intake: string; p_payload: Json }
         Returns: Json
+      }
+      claim_announcement_push: {
+        Args: { p_announcement: string }
+        Returns: boolean
       }
       claim_display: {
         Args: { p_key: string; p_project_slug: string }
@@ -3131,6 +3179,10 @@ export type Database = {
           project_id: string
           project_slug: string
         }[]
+      }
+      delete_push_subscription: {
+        Args: { p_endpoint: string }
+        Returns: undefined
       }
       display_project: {
         Args: Record<PropertyKey, never>
@@ -3186,8 +3238,20 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: Json
       }
+      push_recipients: {
+        Args: { p_announcement: string }
+        Returns: {
+          auth_key: string
+          endpoint: string
+          p256dh: string
+        }[]
+      }
       reject_intake: {
         Args: { p_intake: string; p_reason?: string }
+        Returns: undefined
+      }
+      save_push_subscription: {
+        Args: { p_auth: string; p_endpoint: string; p_p256dh: string }
         Returns: undefined
       }
       withdraw_biometric_consent: {

@@ -2,7 +2,6 @@ import { paths } from '@/app/paths';
 import { readPublicEnv } from '@/lib/env';
 import { getSupabase } from '@/lib/supabase';
 import { pushTarget } from '@/shared/push-target';
-import { withPendingRpcs } from '@/types/pending-rpc';
 import { base64UrlToBytes, pushAvailability, type PushAvailability } from './lib/push';
 
 export type PushState = PushAvailability | 'on';
@@ -51,7 +50,7 @@ export async function enablePush(token: string): Promise<PushState> {
   const p256dh = keys?.['p256dh'];
   const auth = keys?.['auth'];
   if (!endpoint || !p256dh || !auth) throw new Error('incomplete push subscription');
-  const { error } = await withPendingRpcs(getSupabase('guest')).rpc('save_push_subscription', {
+  const { error } = await getSupabase('guest').rpc('save_push_subscription', {
     p_endpoint: endpoint,
     p_p256dh: p256dh,
     p_auth: auth,
@@ -69,7 +68,7 @@ export async function disablePush(): Promise<PushState> {
   const registration = await navigator.serviceWorker.getRegistration();
   const subscription = await registration?.pushManager.getSubscription();
   if (subscription) {
-    const { error } = await withPendingRpcs(getSupabase('guest')).rpc('delete_push_subscription', { p_endpoint: subscription.endpoint });
+    const { error } = await getSupabase('guest').rpc('delete_push_subscription', { p_endpoint: subscription.endpoint });
     if (error) throw error;
   }
   return 'available';
