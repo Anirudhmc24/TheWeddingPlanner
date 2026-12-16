@@ -1,0 +1,11 @@
+{
+  "name": "Wedding invitation",
+  "short_name": "Invitation",
+  "description": "Your wedding invitation and live updates",
+  "scope": "/",
+  "display": "standalone",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

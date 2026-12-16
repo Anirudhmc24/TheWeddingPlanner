@@ -660,5 +660,184 @@ await db.exec(`revoke insert on auth.users from authenticated`);
 ok(await count(`select count(*) n from organization_members where user_id = $1 and role = 'owner'`, [OWNER_AGAIN]) === 1,
   'owner bootstrap still works from the signup trigger, even when the inserting role lacks execute');
 
+// --- 014: announcement scoping --------------------------------------------------------
+const ANN = {
+  all: '60000000-0000-4000-8000-000000000001',
+  pub: '60000000-0000-4000-8000-000000000002',
+  priv: '60000000-0000-4000-8000-000000000003',
+  draft: '60000000-0000-4000-8000-000000000004',
+  expired: '60000000-0000-4000-8000-000000000005',
+  otherProject: '60000000-0000-4000-8000-000000000006',
+};
+await as(OWNER, false, async () => {
+  const add = (id, eventId, title, published, expires) => db.query(
+    `insert into announcements (id, project_id, event_id, title, published_at, expires_at) values ($1, $2, $3, $4, $5, $6)`,
+    [id, P, eventId, title, published, expires]);
+  // A client clock far in the future must not delay the row.
+  await add(ANN.all, null, 'For everyone', '2099-01-01', null);
+  await add(ANN.pub, EV, 'Mehendi moved indoors', new Date().toISOString(), null);
+  await add(ANN.priv, PRIV, 'Dinner at 9', new Date().toISOString(), null);
+  await add(ANN.draft, null, 'Draft', null, null);
+  await add(ANN.expired, null, 'Old news', new Date().toISOString(), '2001-01-01');
+  await db.query(`insert into announcements (id, project_id, title, published_at) values ($1, '00000000-0000-4000-8000-000000000102', 'Other wedding', now())`, [ANN.otherProject]);
+  ok(await count(`select count(*) n from announcements where id = $1 and published_at <= now()`, [ANN.all]) === 1, 'published_at is stamped with server time');
+  const t0 = (await db.query(`select published_at from announcements where id = $1`, [ANN.all])).rows[0].published_at;
+  await db.query(`update announcements set title = 'For everyone!', published_at = '2099-01-01' where id = $1`, [ANN.all]);
+  const t1 = (await db.query(`select published_at from announcements where id = $1`, [ANN.all])).rows[0].published_at;
+  ok(new Date(t0).getTime() === new Date(t1).getTime(), 'editing a live announcement keeps its publish time');
+});
+const visibleTo = async () => (await db.query(`select id from announcements order by id`)).rows.map((r) => r.id).join();
+await as(DEV_A, true, async () => {
+  ok(await visibleTo() === [ANN.all, ANN.pub].join(), 'uninvited guest reads global + public-event announcements only');
+  ok(await updatedRows(`update announcements set title = 'hacked'`) === 0, 'guest cannot edit announcements');
+  ok(await fails(`insert into announcements (project_id, title, published_at) values ($1, 'x', now())`, [P]), 'guest cannot publish announcements');
+});
+await as(DEV_B, true, async () => {
+  ok(await visibleTo() === [ANN.all, ANN.pub, ANN.priv].join(), 'invited guest also reads the invitation-only announcement');
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await visibleTo() === [ANN.all, ANN.pub].join(), 'display reads global + public-event announcements only');
+  ok(await count(`select count(*) n from announcements where id = $1`, [ANN.priv]) === 0, 'display cannot read a private-event announcement by id');
+  ok(await updatedRows(`update announcements set title = 'hacked'`) === 0, 'display cannot edit announcements');
+});
+await as(STRANGER, true, async () => {
+  ok(await visibleTo() === '', 'unclaimed session reads no announcements');
+});
+await as(ROGUE, true, async () => {
+  ok(await visibleTo() === '', 'anonymous "owner" reads no announcements');
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from announcements where project_id = $1`, [P]) === 5, 'viewer reads drafts and expired announcements');
+  ok(await updatedRows(`update announcements set published_at = now() where id = $1`, [ANN.draft]) === 0, 'viewer cannot publish');
+});
+await db.query(`update events set is_public = false where id = $1`, [EV]);
+await as(DISPLAY_DEV, true, async () => {
+  ok(await visibleTo() === ANN.all, 'display loses an announcement as soon as its event is made private');
+});
+await as(DEV_A, true, async () => {
+  ok(await visibleTo() === ANN.all, 'uninvited guest loses it too');
+});
+await db.query(`update events set is_public = true where id = $1`, [EV]);
+await as(OWNER, false, async () => {
+  await db.query(`update announcements set published_at = null where id = $1`, [ANN.pub]);
+});
+await as(DEV_A, true, async () => {
+  ok(await visibleTo() === ANN.all, 'unpublishing hides an announcement from guests');
+});
+await as(OWNER, false, async () => {
+  await db.query(`update announcements set published_at = now() where id = $1`, [ANN.pub]);
+});
+
+// --- 016: push subscriptions and dispatch -----------------------------------------------
+const EP_A = 'https://fcm.googleapis.com/fcm/send/device-a';
+const EP_B = 'https://web.push.apple.com/device-b';
+const KEY_A = 'A'.repeat(87), KEY_B = 'B'.repeat(87), AUTH_A = 'a'.repeat(22), AUTH_B = 'b'.repeat(22);
+const save = `select save_push_subscription($1, $2, $3)`;
+const recipients = async (id) => (await db.query(`select endpoint from push_recipients($1) order by endpoint`, [id])).rows.map((r) => r.endpoint).join();
+await as(DEV_A, true, async () => {
+  await db.query(save, [EP_A, KEY_A, AUTH_A]);
+  await db.query(save, [EP_A, KEY_A, AUTH_A]);
+  ok(await count(`select count(*) n from push_subscriptions`) === 1, 'guest subscribes once; re-saving is idempotent');
+  for (const bad of ['http://fcm.googleapis.com/x', 'https://evil.example/x', 'https://169.254.169.254/latest', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com@evil.example/x', 'https://fcm.googleapis.com:8443/x']) {
+    ok(await failsWith('23514', save, [bad, KEY_A, AUTH_A]), `push endpoint rejected: ${bad}`);
+  }
+  ok(await fails(`insert into push_subscriptions (project_id, guest_id, session_user_id, endpoint, p256dh, auth_key) values ($1, $2, $3, 'https://fcm.googleapis.com/direct', $4, $5)`, [P, GUEST, DEV_A, KEY_A, AUTH_A]), 'guest cannot insert a subscription directly');
+  ok(await fails(`update push_subscriptions set endpoint = 'https://fcm.googleapis.com/moved'`), 'guest cannot update a subscription directly');
+  ok(await fails(`select * from push_recipients($1)`, [ANN.all]), 'guest cannot call push_recipients');
+  ok(await failsWith('42501', `select claim_announcement_push($1)`, [ANN.all]), 'guest cannot claim a push dispatch');
+});
+await as(DEV_B, true, async () => {
+  await db.query(save, [EP_B, KEY_B, AUTH_B]);
+  ok(await count(`select count(*) n from push_subscriptions where endpoint = $1`, [EP_A]) === 0, "guest B cannot read guest A's subscription");
+  await db.query(`select delete_push_subscription($1)`, [EP_A]);
+  ok(await failsWith('42501', save, [EP_A, KEY_B, AUTH_B]), "knowing guest A's endpoint is not enough to take it over");
+  ok(await fails(`delete from push_subscriptions`), 'guest cannot delete subscriptions directly');
+});
+ok(await count(`select count(*) n from push_subscriptions where endpoint = $1 and guest_id = $2`, [EP_A, GUEST]) === 1, "guest B's delete and takeover attempts left guest A's row alone");
+for (const [who, uid] of [['display', DISPLAY_DEV], ['unclaimed session', STRANGER]]) {
+  await as(uid, true, async () => {
+    ok(await failsWith('42501', save, ['https://fcm.googleapis.com/x', KEY_A, AUTH_A]), `${who} cannot subscribe to push`);
+    ok(await count(`select count(*) n from push_subscriptions`) === 0, `${who} reads no subscriptions`);
+  });
+}
+ok(await recipients(ANN.all) === [EP_A, EP_B].join(), 'a global announcement reaches both guests');
+ok(await recipients(ANN.pub) === [EP_A, EP_B].join(), 'a public-event announcement reaches both guests');
+ok(await recipients(ANN.priv) === EP_B, 'an invitation-only announcement reaches the invited household only');
+ok(await recipients(ANN.draft) === '', 'a draft reaches nobody');
+ok(await recipients(ANN.expired) === '', 'an expired announcement reaches nobody');
+ok(await recipients(ANN.otherProject) === '', "another project's announcement reaches nobody here");
+
+await as(VIEWER, false, async () => {
+  ok(await failsWith('42501', `select claim_announcement_push($1)`, [ANN.all]), 'viewer cannot claim a push dispatch');
+  ok(await count(`select count(*) n from push_subscriptions`) === 0, 'viewer reads no subscriptions');
+});
+await as(ROGUE, true, async () => {
+  ok(await failsWith('42501', `select claim_announcement_push($1)`, [ANN.all]), 'anonymous "owner" cannot claim a push dispatch');
+});
+await as(FAMILY, false, async () => {
+  ok((await db.query(`select claim_announcement_push($1) c`, [ANN.all])).rows[0].c === true, 'family claims a push dispatch');
+  ok((await db.query(`select claim_announcement_push($1) c`, [ANN.all])).rows[0].c === false, 'the same announcement cannot be claimed twice');
+  ok(await failsWith('22023', `select claim_announcement_push($1)`, [ANN.draft]), 'a draft cannot be pushed');
+  ok(await failsWith('22023', `select claim_announcement_push($1)`, [ANN.expired]), 'an expired announcement cannot be pushed');
+  ok(await fails(`delete from announcement_push_dispatches`), 'an editor cannot reset the send-once claim');
+  ok(await fails(`select * from push_recipients($1)`, [ANN.all]), 'HQ clients cannot call push_recipients');
+});
+
+// a shared phone: same browser subscription, second invitation
+await as(DEV_B, true, async () => {
+  await db.query(save, [EP_A, KEY_A, AUTH_A]);
+});
+ok(await count(`select count(*) n from push_subscriptions where endpoint = $1 and guest_id = $2 and session_user_id = $3`, [EP_A, GUEST_B, DEV_B]) === 1, 'the same subscription moves to the invitation opened last on that phone');
+await as(DEV_A, true, async () => {
+  await db.query(save, [EP_A, KEY_A, AUTH_A]);
+  await db.query(`select delete_push_subscription($1)`, [EP_A]);
+  ok(await count(`select count(*) n from push_subscriptions`) === 0, 'guest turns their own subscription off');
+  await db.query(save, [EP_A, KEY_A, AUTH_A]);
+});
+
+// --- 015: additional invite links (last: it rotates guest A's sessions) -------------------
+const DEV_C = '10000000-0000-4000-8000-000000000014';
+const DEV_D = '10000000-0000-4000-8000-000000000015';
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true)`, [DEV_C, DEV_D]);
+const reminderToken = await as(FAMILY, false, async () => (await db.query(`select add_invite_token($1) t`, [GUEST])).rows[0].t);
+ok(typeof reminderToken === 'string' && reminderToken.length === 43 && reminderToken !== tokenA, 'add_invite_token mints a second token');
+await as(DEV_A, true, async () => {
+  ok(await count(`select count(*) n from events`) > 0, 'adding a link does not sign out existing devices');
+});
+await as(DEV_C, true, async () => {
+  ok((await db.query(`select guest_id from claim_invite($1)`, [tokenA])).rows[0].guest_id === GUEST, 'the original link still works');
+});
+await as(DEV_D, true, async () => {
+  ok((await db.query(`select guest_id from claim_invite($1)`, [reminderToken])).rows[0].guest_id === GUEST, 'the reminder link works too');
+});
+const claimsOf = (token) => count(`select claim_count n from guest_invites where token_hash = sha256(convert_to($1, 'UTF8'))`, [token]);
+ok(await claimsOf(tokenA) === 2 && await claimsOf(reminderToken) === 1, 'each link counts its own claims');
+for (const [who, uid, isAnon] of [['viewer', VIEWER, false], ['guest', DEV_A, true], ['display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true]]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', `select add_invite_token($1)`, [GUEST]), `${who} cannot mint an invite link`);
+  });
+}
+await as(OWNER, false, async () => {
+  for (let i = 0; i < 8; i += 1) await db.query(`select add_invite_token($1)`, [GUEST]);
+  ok(await failsWith('P0001', `select add_invite_token($1)`, [GUEST]), 'a guest is capped at 10 working links');
+  await db.query(`select issue_invite_token($1)`, [GUEST]);
+});
+ok(await count(`select count(*) n from guest_invites where guest_id = $1`, [GUEST]) === 1, 'reissuing leaves exactly one link');
+await as(STRANGER, true, async () => {
+  ok(await fails(`select * from claim_invite($1)`, [tokenA]) && await fails(`select * from claim_invite($1)`, [reminderToken]), 'reissuing kills the original and the reminder link');
+});
+ok(await recipients(ANN.all) === EP_B, 'a device signed out by reissue stops receiving pushes');
+
+const anon5b = (await db.query(`select
+  has_table_privilege('anon', 'public.push_subscriptions', 'select') a,
+  has_table_privilege('anon', 'public.announcement_push_dispatches', 'select') b,
+  has_function_privilege('anon', 'public.add_invite_token(uuid)', 'execute') c,
+  has_function_privilege('anon', 'public.save_push_subscription(text,text,text)', 'execute') d,
+  has_function_privilege('anon', 'public.delete_push_subscription(text)', 'execute') e,
+  has_function_privilege('anon', 'public.claim_announcement_push(uuid)', 'execute') f,
+  has_function_privilege('anon', 'public.push_recipients(uuid)', 'execute') g,
+  has_function_privilege('authenticated', 'public.push_recipients(uuid)', 'execute') h`)).rows[0];
+ok(Object.values(anon5b).every((v) => v === false), 'anon has no Phase 5b privileges, and authenticated cannot read push recipients');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

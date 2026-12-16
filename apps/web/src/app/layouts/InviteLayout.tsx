@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation } from 'react-router';
-import { AnnouncementSlot } from '@/features/invite/AnnouncementSlot';
+import { AnnouncementSlot, LiveAnnouncementsProvider } from '@/features/invite/LiveAnnouncements';
 import { useInvite } from '@/features/invite/InviteContext';
 import { INVITE_TABS, sectionFromPathname, tabForSection } from '@/features/invite/lib/tabs';
 import { TabIcon } from '@/features/invite/TabIcons';
@@ -19,6 +19,7 @@ export function InviteLayout() {
   const dates = formatDateRange(project.starts_on, project.ends_on);
 
   return (
+    <LiveAnnouncementsProvider projectId={project.id}>
     <div className="min-h-dvh">
       <header className="px-6 pt-10 pb-6 text-center">
         <div
@@ -66,5 +67,6 @@ export function InviteLayout() {
         </ul>
       </nav>
     </div>
+    </LiveAnnouncementsProvider>
   );
 }

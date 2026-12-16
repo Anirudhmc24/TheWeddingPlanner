@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSV_TEMPLATE, inviteLinksCsv, parseCsv, parseGuestCsv, whatsappLink } from './csv';
+import { CSV_TEMPLATE, inviteLinksCsv, parseCsv, parseGuestCsv } from './csv';
 
 const slugs = new Set(['mehendi', 'muhurtham']);
 
@@ -45,19 +45,5 @@ describe('inviteLinksCsv', () => {
     expect(inviteLinksCsv([{ name: '=cmd(),x', phone: null, link: 'https://x.test/invite/t' }])).toBe(
       'name,phone,link\r\n"\'=cmd(),x",,https://x.test/invite/t\r\n',
     );
-  });
-});
-
-describe('whatsappLink', () => {
-  it.each([
-    ['98450 12345', '919845012345'],
-    ['09845012345', '919845012345'],
-    ['+91 98450-12345', '919845012345'],
-    ['+971 50 123 4567', '971501234567'],
-  ])('%s → %s', (input, digits) => {
-    expect(whatsappLink(input, 'hi')).toBe(`https://wa.me/${digits}?text=hi`);
-  });
-  it('falls back to the contact picker without a usable number', () => {
-    expect(whatsappLink(null, 'a b')).toBe('https://wa.me/?text=a%20b');
   });
 });

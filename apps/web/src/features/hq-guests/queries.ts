@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/supabase';
 import type { Tables, TablesInsert, TablesUpdate } from '@/types/database';
+import { withPendingRpcs } from '@/types/pending-rpc';
 import type { ImportRow } from './lib/csv';
 
 export type GuestRow = Tables<'guests'>;
@@ -64,6 +65,13 @@ export async function setInvited(projectId: string, eventId: string, guestId: st
 /** The plaintext token comes back exactly once. It is never persisted or logged client-side. */
 export async function issueInviteToken(guestId: string): Promise<string> {
   const { data, error } = await getSupabase('hq').rpc('issue_invite_token', { p_guest_id: guestId });
+  if (error) throw error;
+  return data;
+}
+
+/** Mints another link for the guest. Their existing links and signed-in devices keep working. */
+export async function addInviteToken(guestId: string): Promise<string> {
+  const { data, error } = await withPendingRpcs(getSupabase('hq')).rpc('add_invite_token', { p_guest_id: guestId });
   if (error) throw error;
   return data;
 }

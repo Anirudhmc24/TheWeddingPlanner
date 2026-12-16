@@ -2,10 +2,14 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { paths } from '@/app/paths';
 import { ErrorLine, Field, Loading, Section } from '@/app/ui/layout';
 import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
-import { listEvents, type EventRow } from '@/features/hq-events/queries';
+import { listEvents, listVenues, type EventRow } from '@/features/hq-events/queries';
+import { parseBrandConfig } from '@/lib/brand';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { errorMessage, useAction, useAsync } from '@/lib/useAsync';
-import { CSV_TEMPLATE, inviteLinksCsv, parseGuestCsv, whatsappLink, type ImportResult } from './lib/csv';
+import { invitationMessage, type MessageLanguage } from '@/lib/whatsapp';
+import { defaultContact, eventsForHousehold, groupByHousehold, toMessageEvents } from './lib/households';
+import { LanguageSelect, MessageActions } from './MessageActions';
+import { CSV_TEMPLATE, inviteLinksCsv, parseGuestCsv, type ImportResult } from './lib/csv';
 import {
   createGuest,
   createHousehold,
@@ -132,6 +136,14 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
         {editable ? (
           <>
             <button type="button" className={hqButtonQuiet} onClick={() => setEditing('new')}>Add guest</button>
+            <button
+              type="button"
+              className={hqButtonQuiet}
+              title="Selects the first adult with a phone number in each household shown"
+              onClick={() => setSelected(new Set(groupByHousehold(visible).flatMap((members) => defaultContact(members)?.id ?? [])))}
+            >
+              Select one per household
+            </button>
             <button type="button" className={hqButtonPrimary} disabled={pending || chosen.length === 0 || links.length > 0} onClick={() => void issue()}>
               {pending ? 'Issuing…' : `Issue invite links (${chosen.length})`}
             </button>
@@ -140,7 +152,7 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
       </div>
       <ErrorLine message={issueError ?? error} />
 
-      {links.length > 0 ? <IssuedLinks links={links} onClose={() => setLinks([])} /> : null}
+      {links.length > 0 ? <IssuedLinks links={links} book={book} events={events} onClose={() => setLinks([])} /> : null}
 
       {editing ? (
         <GuestForm
@@ -237,9 +249,24 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
   );
 }
 
-function IssuedLinks({ links, onClose }: { links: IssuedLink[]; onClose: () => void }) {
-  const { project } = useHqProject();
+function IssuedLinks({ links, book, events, onClose }: { links: IssuedLink[]; book: GuestBook; events: EventRow[]; onClose: () => void }) {
+  const { project, projectId } = useHqProject();
   const [copied, setCopied] = useState<string | null>(null);
+  const [language, setLanguage] = useState<MessageLanguage>('en');
+  const venues = useAsync(() => listVenues(projectId), [projectId]);
+
+  function messageFor(link: IssuedLink): string {
+    const guest = book.guests.find((g) => g.id === link.guestId);
+    const members = guest?.household_id ? book.guests.filter((g) => g.household_id === guest.household_id) : guest ? [guest] : [];
+    return invitationMessage({
+      language,
+      guestName: link.name,
+      hosts: parseBrandConfig(project.brand_config).coupleNames ?? project.name,
+      timezone: project.timezone,
+      events: toMessageEvents(eventsForHousehold(events, members, book.invitations), venues.data ?? []),
+      link: link.link,
+    });
+  }
 
   // These links exist nowhere else: warn before a reload or tab close throws them away.
   useEffect(() => {
@@ -270,13 +297,18 @@ function IssuedLinks({ links, onClose }: { links: IssuedLink[]; onClose: () => v
     <div role="dialog" aria-label="New invite links" className="space-y-2 rounded-card border border-warn bg-panel p-3">
       <p className="font-semibold">New invite links</p>
       <p className="text-warn">These are shown once. Copy, download or send them before you close this. Issuing again replaces them.</p>
+      <ErrorLine message={venues.error ? `Venue names couldn’t be loaded, so messages leave them out: ${venues.error}` : null} />
+      <label className="flex items-center gap-2">
+        <span className="text-muted">Messages in</span>
+        <LanguageSelect value={language} onChange={setLanguage} />
+      </label>
       <ul className="max-h-64 divide-y divide-line overflow-y-auto">
         {links.map((link) => (
           <li key={link.guestId} className="flex items-center gap-2 py-1">
             <span className="w-40 shrink-0 truncate">{link.name}</span>
             <code className="min-w-0 flex-1 truncate">{link.link}</code>
-            <button type="button" className={hqButtonQuiet} onClick={() => void copy(link.link, `Link for ${link.name}`)}>Copy</button>
-            <a className={hqButtonQuiet} target="_blank" rel="noopener noreferrer" href={whatsappLink(link.phone, `You’re invited to ${project.name}. Your invitation: ${link.link}`)}>WhatsApp</a>
+            <button type="button" className={hqButtonQuiet} onClick={() => void copy(link.link, `Link for ${link.name}`)}>Copy link</button>
+            <MessageActions phone={link.phone} message={messageFor(link)} />
           </li>
         ))}
       </ul>

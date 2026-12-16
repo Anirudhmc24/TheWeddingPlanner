@@ -2,6 +2,8 @@ import { Link } from 'react-router';
 import { paths, type InviteSection } from '@/app/paths';
 import { useAsync } from '@/lib/useAsync';
 import { useInvite } from './InviteContext';
+import { AnnouncementFeed } from './LiveAnnouncements';
+import { PushCard } from './PushCard';
 import { choiceFromStatus } from './lib/rsvp';
 import { formatTimeRange, groupByDay } from './lib/schedule';
 import { fetchMyRsvps, fetchSchedule } from './queries';
@@ -39,6 +41,8 @@ export function HomePage() {
         {brand.hashtag ? <p className="mt-3 text-sindoor [overflow-wrap:anywhere]">{brand.hashtag}</p> : null}
       </div>
 
+      <AnnouncementFeed />
+
       {next && nextEvent ? (
         <Card>
           <p className="text-muted">Next, on {next.label}</p>
@@ -60,6 +64,8 @@ export function HomePage() {
           </Link>
         </div>
       ) : null}
+
+      <PushCard />
 
       <ul className="divide-y divide-line border-y border-line">
         {LINKS.map((link) => (

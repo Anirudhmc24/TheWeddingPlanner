@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+import { pushTarget } from './shared/push-target';
 import { payloadFromFormData, shareInbox } from './shared/share-inbox';
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -44,7 +45,6 @@ self.addEventListener('fetch', (event) => {
 interface PushPayload {
   title: string;
   body?: string;
-  url?: string;
   tag?: string;
 }
 
@@ -60,18 +60,20 @@ self.addEventListener('push', (event) => {
       body: data.body ?? '',
       tag: data.tag ?? 'announcement',
       icon: '/icons/icon.svg',
-      data: { url: data.url ?? '/' },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = (event.notification.data as { url?: string } | null)?.url ?? '/';
   event.waitUntil(
     (async () => {
+      const target = await pushTarget.read();
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      const existing = windows.find((w) => new URL(w.url).pathname === target);
+      const existing = windows.find((w) => {
+        const { pathname } = new URL(w.url);
+        return pathname === target || (target !== '/' && pathname.startsWith(`${target}/`));
+      });
       if (existing) return existing.focus();
       return self.clients.openWindow(target);
     })(),

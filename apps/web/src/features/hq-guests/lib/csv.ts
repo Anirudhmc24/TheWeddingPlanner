@@ -118,11 +118,3 @@ export function inviteLinksCsv(rows: ReadonlyArray<{ name: string; phone: string
   const lines = rows.map((r) => [r.name, r.phone ?? '', r.link].map(csvCell).join(','));
   return ['name,phone,link', ...lines].join('\r\n') + '\r\n';
 }
-
-/** `wa.me` link with the message prefilled. Indian 10-digit numbers get the 91 prefix. */
-export function whatsappLink(phone: string | null, message: string): string {
-  let digits = (phone ?? '').replace(/\D/g, '');
-  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-  if (digits.length === 10) digits = `91${digits}`;
-  return `https://wa.me/${digits.length >= 11 ? digits : ''}?text=${encodeURIComponent(message)}`;
-}

@@ -5,6 +5,7 @@ import { listEvents } from '@/features/hq-events/queries';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { useAsync } from '@/lib/useAsync';
 import { loadGuestBook, loadRsvpBoard, subscribeToRsvps } from './queries';
+import { Reminders } from './Reminders';
 
 const COLUMNS = [
   { key: 'attending_guests', label: 'Going' },
@@ -30,7 +31,7 @@ const STATUS = {
 } as const;
 
 export function RsvpBoardPage() {
-  const { projectId } = useHqProject();
+  const { projectId, role } = useHqProject();
   const board = useAsync(() => loadRsvpBoard(projectId), [projectId]);
   const book = useAsync(() => loadGuestBook(projectId), [projectId]);
   const events = useAsync(() => listEvents(projectId), [projectId]);
@@ -77,6 +78,10 @@ export function RsvpBoardPage() {
           </div>
         )}
       </Section>
+
+      {role.canEdit && board.data && book.data && events.data ? (
+        <Reminders book={book.data} events={events.data} rsvps={board.data.rsvps} />
+      ) : null}
 
       <Section
         title="Replies"

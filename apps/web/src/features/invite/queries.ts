@@ -1,6 +1,7 @@
 import { getSupabase } from '@/lib/supabase';
 import type { Database, TablesInsert } from '@/types/database';
 import { InvalidInviteError } from './lib/claim';
+import type { GuestAnnouncement } from './lib/announcements';
 import type { TravelUpsert } from './lib/travel';
 
 export interface InviteClaim {
@@ -181,4 +182,28 @@ export async function insertWish(input: { projectId: string; guestId: string; bo
     .from('guest_wishes')
     .insert({ project_id: input.projectId, guest_id: input.guestId, body: input.body, show_on_wall: input.showOnWall });
   if (error) throw error;
+}
+
+/** RLS returns published, unexpired announcements for everyone or for events this household can see. */
+export async function fetchAnnouncements(projectId: string): Promise<GuestAnnouncement[]> {
+  const { data, error } = await getSupabase('guest')
+    .from('announcements')
+    .select('id, kind, title, body, published_at, expires_at')
+    .eq('project_id', projectId)
+    .order('published_at', { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return data;
+}
+
+/** Calls `onChange` when an announcement this guest may read is inserted or updated. Returns the unsubscribe function. */
+export function subscribeToAnnouncements(projectId: string, onChange: () => void): () => void {
+  const supabase = getSupabase('guest');
+  const channel = supabase
+    .channel(`guest-announcements-${projectId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements', filter: `project_id=eq.${projectId}` }, onChange)
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(channel);
+  };
 }

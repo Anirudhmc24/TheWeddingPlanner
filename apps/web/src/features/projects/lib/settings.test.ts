@@ -14,6 +14,19 @@ describe('isValidUpiId', () => {
     expect(isValidUpiId('priya@okaxis')).toBe(true);
     expect(isValidUpiId('priya.s-1_2@ybl')).toBe(true);
   });
+  it('accepts dots and hyphens after the @, like the database check', () => {
+    expect(isValidUpiId('priya@ok.axis')).toBe(true);
+    expect(isValidUpiId('priya@ok-axis')).toBe(true);
+  });
+  it('enforces the leading letter and the length limits', () => {
+    expect(isValidUpiId('priya@1bank')).toBe(false);
+    expect(isValidUpiId('priya@.bank')).toBe(false);
+    expect(isValidUpiId('a@okaxis')).toBe(false);
+    expect(isValidUpiId(`${'a'.repeat(255)}@okaxis`)).toBe(true);
+    expect(isValidUpiId(`${'a'.repeat(256)}@okaxis`)).toBe(false);
+    expect(isValidUpiId(`ab@a${'b'.repeat(63)}`)).toBe(true);
+    expect(isValidUpiId(`ab@a${'b'.repeat(64)}`)).toBe(false);
+  });
   it('rejects malformed ids', () => {
     expect(isValidUpiId('priya')).toBe(false);
     expect(isValidUpiId('@okaxis')).toBe(false);

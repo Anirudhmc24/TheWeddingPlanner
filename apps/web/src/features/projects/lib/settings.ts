@@ -1,4 +1,5 @@
 import { brandConfigToJson, type BrandConfig } from '@/lib/brand';
+import { isValidVpa } from '@/lib/upi';
 import type { ProjectSettingsPatch } from '../queries';
 
 export interface SettingsForm {
@@ -11,12 +12,8 @@ export interface SettingsForm {
 
 export type SettingsErrors = Partial<Record<'dates' | 'upiId' | 'upiPayeeName', string>>;
 
-// A UPI virtual payment address: handle@psp (e.g. name@okaxis).
-const UPI_ID_RE = /^[A-Za-z0-9._-]{2,255}@[A-Za-z][A-Za-z0-9]{1,63}$/;
-
-export function isValidUpiId(value: string): boolean {
-  return UPI_ID_RE.test(value);
-}
+/** A UPI virtual payment address: handle@psp. One rule for Settings, the guest QR and the DB check (012). */
+export const isValidUpiId = isValidVpa;
 
 export function validateSettings(form: SettingsForm): SettingsErrors {
   const errors: SettingsErrors = {};

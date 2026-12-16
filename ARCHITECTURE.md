@@ -118,7 +118,7 @@ Path segments are parsed with `private.safe_uuid()`, so malformed paths are deni
 
 ### 4.6 Tokens and links
 
-- `guest_invites.token_hash = sha256(token)`, and the plaintext is never stored. **`issue_invite_token()` returns the plaintext once.** HQ must export or send links at issue time, and issuing again rotates the token and logs out every bound device.
+- `guest_invites.token_hash = sha256(token)`, and the plaintext is never stored. **`issue_invite_token()` returns the plaintext once.** HQ must export or send links at issue time, and issuing again rotates the token and logs out every bound device. Since 015 a guest can hold up to 10 links: `add_invite_token()` mints another without revoking anything.
 - `vercel.json` sets `Referrer-Policy: no-referrer`, so tokens in `/invite/:token` URLs never leak to Google Maps or other outbound links.
 - Brute force isn't a practical risk at 244 bits of entropy. Rate limiting comes from Supabase Auth's anonymous sign-in limit.
 
@@ -255,6 +255,14 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **2026-12-16, UPI constraint.** The `projects.upi_id` check from 001 used `{2,256}`, above Postgres' 255 regex repetition limit, so every non-null write failed. `012_fix_upi_id_constraint.sql` recreates it with `{2,255}`. pgTAP `008_upi_id_constraint.test.sql` has not run (no Docker).
 - **2026-12-16, Phase 5 manual gate.** The owner verified the invite flow, the RSVP headcount and the TV wall by hand, closing Phase 5 gap (2) for those paths. Still open: gap (5), the UPI card in a real UPI app, and the pgTAP runs.
 - **2026-12-16, private grants.** 001's blanket `grant execute on all functions in schema private to authenticated` covered `private.grant_bootstrap_owner(uuid)`, a definer function with no auth check, so any session that could call it (including anonymous ones) could become org owner. `013_revoke_bootstrap_owner.sql` revokes it. New definer functions in `private` must revoke from `public, anon` and, unless a policy or invoker function needs them, from `authenticated` too. pgTAP `009_revoke_bootstrap_owner.test.sql` has not run (no Docker).
+- 2026-12-16, Phase 5b (announcements, WhatsApp messages, Web Push; 014-016):
+  - Announcements are readable by guests and TVs only when live and either global or tied to an event that reader can see. `published_at` is stamped by a trigger. Guests treat Realtime as a refetch signal, with focus refetch and a 60 s poll, because an unpublish produces no event they are allowed to receive.
+  - A guest may hold several invite links, because only hashes are stored and an RSVP reminder needs a link without signing the family out. Reissuing still deletes all of them and revokes all sessions.
+  - A push subscription belongs to a guest session and stops receiving when that session is revoked. Clients write only through definer RPCs; endpoints are limited to known push services in both the table and the function. Sending is once per announcement, claimed with the caller's JWT before the service role is used.
+  - The server has no plaintext token, so the invite page stores its own path in IndexedDB on the guest's device at opt-in and the service worker opens that on tap. This is the one place the app itself persists a plaintext invite token, and it is client-side only.
+  - Invite routes swap in `invite.webmanifest` (no `start_url`), since the app manifest starts at `/hq`.
+  - Unverified: pgTAP 010 not run (no Docker); no run against hosted Realtime, the Edge runtime (incl. `npm:web-push`), a push service or an iPhone home-screen install. `database.ts` predates 014-016; `types/pending-rpc.ts` types the three new RPCs until `db:types:remote` is run.
+  - Deploy order matters: 014 before the announcements UI goes live, otherwise the old project-wide read policy shows private-event announcements to every guest and the TV.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
 
