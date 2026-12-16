@@ -583,5 +583,53 @@ const anonPrivs = (await db.query(`select
   has_function_privilege('anon', 'public.display_project()', 'execute') p`)).rows[0];
 ok(!anonPrivs.t && !anonPrivs.h && !anonPrivs.s && !anonPrivs.p, 'anon has no privilege on guest_travel or the Phase 5 RPCs');
 
+// --- 011: a display link reads public events, their menus, and no projects row -----
+const UPI = 'couple@okaxis';
+// 001's check uses {2,256}, above Postgres' 255 repetition limit, so it rejects every
+// non-null upi_id. Drop it in this throwaway database: the checks below need a real value.
+await db.exec(`alter table projects drop constraint projects_upi_id_check`);
+const pubMenu = await as(OWNER, false, async () => {
+  ok(await updatedRows(`update projects set upi_id = $1 where id = $2`, [UPI, P]) === 1, 'fixture: project has a upi_id');
+  const m = (await db.query(`insert into menus (project_id, event_id, title) values ($1, $2, 'Lunch') returning id`, [P, EV])).rows[0].id;
+  await db.query(`insert into menu_items (project_id, menu_id, name) values ($1, $2, 'Bisi bele bath')`, [P, m]);
+  return m;
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await count(`select count(*) n from events`) === 3, 'display still reads its public events');
+  ok(await count(`select count(*) n from events where not is_public`) === 0, 'display reads 0 private events');
+  ok(await count(`select count(*) n from events where id = $1`, [PRIV]) === 0, 'display reads 0 rows for a private event by id');
+  ok(await count(`select count(*) n from v_catering_headcount where event_id = $1`, [PRIV]) === 0, 'display cannot reach a private event through v_catering_headcount');
+  ok(await count(`select count(*) n from menus where id = $1`, [pubMenu]) === 1, 'display reads a public event menu');
+  ok(await count(`select count(*) n from menu_items where menu_id = $1`, [pubMenu]) === 1, 'display reads public event menu items');
+  ok(await count(`select count(*) n from menus where id = $1`, [privMenu]) === 0, 'display reads 0 private event menus');
+  ok(await count(`select count(*) n from menu_items where menu_id = $1`, [privMenu]) === 0, 'display reads 0 private event menu items');
+  ok(await count(`select count(*) n from projects`) === 0, 'display reads 0 rows from projects');
+  ok(await count(`select count(upi_id) n from projects where id = $1`, [P]) === 0, 'display cannot read projects.upi_id');
+  ok(await count(`select count(*) n from projects where upi_id = $1`, [UPI]) === 0, 'display cannot probe projects.upi_id with a filter');
+  const header = (await db.query(`select * from display_project()`)).rows;
+  ok(header.length === 1 && Object.keys(header[0]).sort().join() === 'brand_config,ends_on,id,name,slug,starts_on,timezone', 'display_project exposes exactly the wall header columns');
+});
+await as(DEV_A, true, async () => {
+  ok(await count(`select count(*) n from projects where upi_id = $1`, [UPI]) === 1, 'guest still reads upi_id for the blessings page');
+  ok(await count(`select count(*) n from menus where id = $1`, [pubMenu]) === 1, 'uninvited guest still reads a public event menu');
+  ok(await count(`select count(*) n from menus where id = $1`, [privMenu]) === 0, 'uninvited guest still reads 0 private event menus');
+});
+await as(DEV_B, true, async () => {
+  ok(await count(`select count(*) n from menus where id = $1`, [privMenu]) === 1, 'invited guest still reads the private event menu');
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from events where id = $1`, [PRIV]) === 1, 'HQ viewer still reads private events');
+  ok(await count(`select count(*) n from projects where id = $1 and upi_id = $2`, [P, UPI]) === 1, 'HQ viewer still reads upi_id');
+});
+// Visibility follows the flag live: a public event made private drops off the display at once.
+await db.query(`update events set is_public = false where id = $1`, [EV]);
+await as(DISPLAY_DEV, true, async () => {
+  ok(await count(`select count(*) n from events where id = $1`, [EV]) === 0, 'display loses an event as soon as it is made private');
+  ok(await count(`select count(*) n from menu_items where menu_id = $1`, [pubMenu]) === 0, 'display loses the menu items with it');
+});
+await db.query(`update events set is_public = true where id = $1`, [EV]);
+ok((await db.query(`select has_function_privilege('anon', 'private.display_can_see_event(uuid)', 'execute') a`)).rows[0].a === false,
+  'anon cannot execute display_can_see_event');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
