@@ -7,7 +7,7 @@ import { useHqProject } from '@/features/projects/HqProjectContext';
 import { canSeeCosts } from '@/features/quotes/lib/cost-visibility';
 import { formatInr, parsePaise } from '@/lib/money';
 import { useAction, useAsync } from '@/lib/useAsync';
-import { safeHttpUrl, vendorMapsUrl } from './lib/maps';
+import { safeHttpUrl, vendorMapsUrl } from '@/lib/maps';
 import {
   addContact,
   deleteContact,

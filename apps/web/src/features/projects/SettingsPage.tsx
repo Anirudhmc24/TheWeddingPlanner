@@ -4,6 +4,7 @@ import { BRAND_LIMITS, parseBrandConfig, type BrandConfig } from '@/lib/brand';
 import { useHqProject } from './HqProjectContext';
 import { toSettingsPatch, validateSettings, type SettingsForm } from './lib/settings';
 import { listProjectMembers, updateProjectSettings, type ProjectMembers } from './queries';
+import { WallSettings } from './WallSettings';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -202,6 +203,8 @@ export function SettingsPage() {
           </div>
         ) : null}
       </form>
+
+      <WallSettings />
 
       <Section title="Members">
         {membersError ? (

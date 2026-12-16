@@ -1,0 +1,155 @@
+import { useEffect, useState } from 'react';
+import { monogramFor, parseBrandConfig } from '@/lib/brand';
+import { formatDateRange } from '@/lib/dates';
+import { formatTime, formatTimeRange, groupByDay } from '@/features/invite/lib/schedule';
+import { buildSlides, slideAt, type Slide } from './lib/rotation';
+import {
+  DisplayInactiveError,
+  fetchWallData,
+  subscribeToWishes,
+  type WallData,
+  type WallEventRow,
+  type WallProject,
+} from './queries';
+
+const SLIDE_MS = 12_000;
+/** Also how quickly a wish that HQ hides leaves the wall: RLS stops Realtime from announcing it. */
+const POLL_MS = 30_000;
+const EMPTY: WallData = { events: [], totals: new Map(), wishes: [] };
+
+function useWallData(projectId: string, onInactive: () => void): WallData {
+  const [data, setData] = useState(EMPTY);
+  useEffect(() => {
+    let active = true;
+    let request = 0;
+    const load = () => {
+      const mine = ++request;
+      fetchWallData(projectId)
+        .then((next) => {
+          if (active && mine === request) setData(next);
+        })
+        .catch((error: unknown) => {
+          // A dropped connection keeps the last good picture on screen; only a revoked key blanks it.
+          if (active && error instanceof DisplayInactiveError) onInactive();
+        });
+    };
+    load();
+    let unsubscribe = subscribeToWishes(projectId, load);
+    const poll = window.setInterval(load, POLL_MS);
+    const online = () => {
+      unsubscribe();
+      unsubscribe = subscribeToWishes(projectId, load);
+      load();
+    };
+    window.addEventListener('online', online);
+    return () => {
+      active = false;
+      window.clearInterval(poll);
+      window.removeEventListener('online', online);
+      unsubscribe();
+    };
+  }, [projectId, onInactive]);
+  return data;
+}
+
+function useTick(ms: number): number {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setStep((s) => s + 1), ms);
+    return () => window.clearInterval(id);
+  }, [ms]);
+  return step;
+}
+
+export function TvWall({ project, onInactive }: { project: WallProject; onInactive: () => void }) {
+  const { events, totals, wishes } = useWallData(project.id, onInactive);
+  const step = useTick(SLIDE_MS);
+  const now = new Date();
+  const slide = slideAt(buildSlides(events, totals, now), step) ?? { kind: 'welcome' as const };
+  const brand = parseBrandConfig(project.brand_config);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-baseline justify-between gap-8">
+        <p className="font-display text-4xl">{brand.coupleNames ?? project.name}</p>
+        <Clock timezone={project.timezone} />
+      </header>
+      <div className={`mt-8 grid min-h-0 flex-1 gap-8 ${wishes.length > 0 ? 'grid-cols-[3fr_2fr]' : 'grid-cols-1'}`}>
+        <section
+          aria-live="off"
+          className="flex min-h-0 items-center justify-center overflow-hidden rounded-card border border-line bg-panel p-12"
+        >
+          <div key={step} className="wall-slide w-full text-center">
+            <SlideView slide={slide} project={project} />
+          </div>
+        </section>
+        {wishes.length > 0 ? (
+          <aside aria-label="Wishes" className="flex min-h-0 flex-col gap-6 overflow-hidden">
+            <h2 className="font-display text-4xl">With love from all of you</h2>
+            <ul className="space-y-6">
+              {wishes.map((wish) => (
+                <li key={wish.id} className="rounded-card border border-line bg-panel p-6 text-2xl [overflow-wrap:anywhere]">
+                  {wish.body}
+                </li>
+              ))}
+            </ul>
+          </aside>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function Clock({ timezone }: { timezone: string }) {
+  useTick(15_000);
+  return <p className="text-4xl text-muted tabular-nums">{formatTime(new Date().toISOString(), timezone)}</p>;
+}
+
+function SlideView({ slide, project }: { slide: Slide<WallEventRow>; project: WallProject }) {
+  const brand = parseBrandConfig(project.brand_config);
+  switch (slide.kind) {
+    case 'welcome': {
+      const dates = formatDateRange(project.starts_on, project.ends_on);
+      return (
+        <>
+          <div className="mx-auto flex size-56 items-center justify-center rounded-full border-4 border-sindoor">
+            <span className="font-display text-6xl">{monogramFor(brand, project.name)}</span>
+          </div>
+          <p className="mt-10 font-display text-7xl leading-tight text-balance">{brand.coupleNames ?? project.name}</p>
+          {dates ? <p className="mt-6 text-3xl text-muted">{dates}</p> : null}
+          {brand.hashtag ? <p className="mt-6 text-5xl text-accent [overflow-wrap:anywhere]">{brand.hashtag}</p> : null}
+        </>
+      );
+    }
+    case 'event': {
+      const day = groupByDay([{ ...slide.event, sort: 0 }], project.timezone)[0];
+      return (
+        <>
+          <p className="text-4xl text-accent">{slide.live ? 'Happening now' : 'Coming up'}</p>
+          <p className="mt-6 font-display text-8xl leading-tight text-balance">{slide.event.name}</p>
+          <p className="mt-8 text-4xl">
+            {day?.label}, {formatTimeRange(slide.event.starts_at, slide.event.ends_at, project.timezone)}
+          </p>
+          {slide.event.venue ? <p className="mt-4 text-4xl text-muted">{slide.event.venue.name}</p> : null}
+          {slide.event.dress_code ? <p className="mt-4 text-3xl text-muted">To wear: {slide.event.dress_code}</p> : null}
+        </>
+      );
+    }
+    case 'counts':
+      return (
+        <>
+          <p className="font-display text-6xl">Celebrating with us</p>
+          <ul className="mt-12 space-y-8">
+            {slide.rows.map((row) => (
+              <li key={row.event.id} className="text-4xl">
+                <span className="font-display text-7xl text-accent tabular-nums">{row.total}</span>
+                <span className="ml-6">
+                  {row.total === 1 ? 'guest' : 'guests'} at {row.event.name}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      );
+  }
+}

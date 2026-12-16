@@ -124,7 +124,8 @@ await as(GUEST_DEV, true, async () => {
   const r = (await db.query(`select * from claim_invite('local-demo-token-0000000000')`)).rows[0];
   ok(r.guest_id === GUEST && r.project_slug === 'chandana-aniruddh-2027', 'claim_invite binds guest');
   ok(await count(`select count(*) n from events`) === 3, 'guest sees public events');
-  ok(await count(`select count(*) n from guests`) === 2, 'guest sees own household only');
+  ok(await count(`select count(*) n from my_household()`) === 2, 'guest sees own household only (my_household)');
+  ok(await count(`select count(*) n from guests`) === 0, 'guest has no direct read on guests rows');
   ok(await count(`select count(*) n from quotations`) === 0, 'guest reads 0 quotations');
   ok(await count(`select count(*) n from projects where upi_id is null`) === 1, 'guest reads own project row');
   await db.query(`insert into rsvps (project_id, event_id, guest_id, status, dietary) values ($1, $2, $3, 'attending', 'veg')`, [P, EV, CHILD]);
@@ -439,6 +440,148 @@ await as(ROGUE, true, async () => {
 ok((await db.query(`select has_function_privilege('anon', 'public.approve_intake(uuid, jsonb)', 'execute') a,
                            has_function_privilege('anon', 'public.reject_intake(uuid, text)', 'execute') b`)).rows[0].a === false,
   'anon cannot execute approve_intake');
+
+// --- Phase 5: guest portal + display wall ----------------------------------------------
+const DEV_A = '10000000-0000-4000-8000-000000000011';
+const DEV_B = '10000000-0000-4000-8000-000000000012';
+const DISPLAY_DEV = '10000000-0000-4000-8000-000000000013';
+const GUEST_B = '00000000-0000-4000-8000-000000000503';
+const PRIV = '00000000-0000-4000-8000-000000000304';
+const EV2 = '00000000-0000-4000-8000-000000000302';
+const failsWith = async (code, sql, params = []) => {
+  try { await db.query(sql, params); return false; } catch (e) { return e.code === code; }
+};
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true), ($3, true)`, [DEV_A, DEV_B, DISPLAY_DEV]);
+const tokenA = await as(OWNER, false, async () => (await db.query(`select issue_invite_token($1) t`, [GUEST])).rows[0].t);
+await db.query(`delete from rsvps`);
+
+await as(DEV_B, true, async () => {
+  await db.query(`select * from claim_invite('local-demo-token-b-0000000000')`);
+  await db.query(`insert into rsvps (project_id, event_id, guest_id, status, plus_ones, dietary) values ($1, $2, $3, 'attending', 0, 'jain')`, [P, EV2, GUEST_B]);
+  ok(await count(`select count(*) n from events where id = $1`, [PRIV]) === 1, 'invited guest sees an invitation-only event');
+  await db.query(`insert into guest_travel (project_id, guest_id, needs_stay, rooms) values ($1, $2, true, 1)`, [P, GUEST_B]);
+});
+const privMenu = await as(OWNER, false, async () => {
+  const m = (await db.query(`insert into menus (project_id, event_id, title) values ($1, $2, 'Dinner') returning id`, [P, PRIV])).rows[0].id;
+  await db.query(`insert into menu_items (project_id, menu_id, name) values ($1, $2, 'Payasam')`, [P, m]);
+  return m;
+});
+await as(DEV_B, true, async () => {
+  ok(await count(`select count(*) n from menu_items where menu_id = $1`, [privMenu]) === 1, 'invited guest reads the private event menu items');
+});
+
+await as(DEV_A, true, async () => {
+  await db.query(`select * from claim_invite($1)`, [tokenA]);
+
+  // rsvp isolation
+  ok(await count(`select count(*) n from rsvps where guest_id = $1`, [GUEST_B]) === 0, "guest A cannot read guest B's rsvps");
+  ok(await fails(`insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, 'declined')`, [P, EV, GUEST_B]), 'guest A cannot insert an rsvp for guest B');
+  ok(await updatedRows(`update rsvps set status = 'declined' where guest_id = $1`, [GUEST_B]) === 0, "guest A cannot update guest B's rsvps");
+  ok(await fails(`insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, 'attending')`, [P, PRIV, GUEST]), 'guest A cannot rsvp for an event they are not invited to');
+  ok(await count(`select count(*) n from events where id = $1`, [PRIV]) === 0, 'guest A cannot see an invitation-only event');
+  ok(await count(`select count(*) n from menu_items where menu_id = $1`, [privMenu]) === 0, 'guest A cannot read menu items of an invitation-only event');
+
+  await db.query(`insert into rsvps (project_id, event_id, guest_id, status, dietary) values ($1, $2, $3, 'attending', 'veg')`, [P, EV, CHILD]);
+  ok(true, 'guest A rsvps for a household member');
+  ok(await failsWith('22023', `insert into rsvps (project_id, event_id, guest_id, status, plus_ones) values ($1, $2, $3, 'attending', 3)`, [P, EV, GUEST]), 'plus_ones above the allowance is rejected');
+  ok(await failsWith('22023', `insert into rsvps (project_id, event_id, guest_id, status, plus_ones) values ($1, $2, $3, 'attending', 1)`, [P, EV, CHILD]), 'the allowance is per household member');
+  for (const s of ['maybe', 'pending']) {
+    ok(await failsWith('22023', `insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, $4)`, [P, EV, GUEST, s]), `guest cannot set rsvp status ${s}`);
+  }
+  const r = (await db.query(`insert into rsvps (project_id, event_id, guest_id, status, plus_ones, responded_by, responded_at)
+    values ($1, $2, $3, 'attending', 2, $4, '2001-01-01') returning id, responded_by, responded_at`, [P, EV, GUEST, OWNER])).rows[0];
+  ok(r.responded_by === DEV_A && new Date(r.responded_at).getFullYear() > 2001, 'responded_by and responded_at are stamped server-side');
+  ok(await failsWith('42501', `update rsvps set guest_id = $1 where id = $2`, [CHILD, r.id]), 'guest cannot move an rsvp to another guest');
+  ok(await failsWith('42501', `update rsvps set event_id = $1 where id = $2`, [EV2, r.id]), 'guest cannot move an rsvp to another event');
+  ok(await failsWith('22023', `update rsvps set dietary_notes = repeat('x', 201) where id = $1`, [r.id]), 'dietary notes are capped for guests');
+  const up = (await db.query(`insert into rsvps (project_id, event_id, guest_id, status, plus_ones) values ($1, $2, $3, 'declined', 2)
+    on conflict (event_id, guest_id) do update set status = excluded.status, plus_ones = excluded.plus_ones returning status, plus_ones`, [P, EV, GUEST])).rows[0];
+  ok(up.status === 'declined' && up.plus_ones === 0, 'upsert to declined works and zeroes plus_ones');
+  await db.query(`update rsvps set status = 'attending', plus_ones = 2 where id = $1`, [r.id]);
+  ok(await count(`select coalesce(sum(attending_guests), 0) n from v_catering_headcount`) === 2, 'guest A headcount view counts only their own household');
+  ok(await count(`select coalesce(sum(jain), 0) n from v_catering_headcount`) === 0, "guest A headcount view does not include guest B's dietary answer");
+
+  // household
+  const members = (await db.query(`select * from my_household()`)).rows;
+  ok(members.length === 2 && members.every((m) => m.id !== GUEST_B), "my_household excludes other households");
+  ok(members.every((m) => Object.keys(m).sort().join() === 'age_group,full_name,id,plus_ones_allowed'), 'my_household exposes no phone, email or notes');
+  ok(await count(`select count(*) n from guests`) === 0, 'guest reads 0 rows from guests directly');
+  ok(await count(`select count(*) n from households`) === 0, 'guest reads 0 rows from households (HQ notes stay private)');
+
+  // travel
+  ok(await count(`select count(*) n from guest_travel where guest_id = $1`, [GUEST_B]) === 0, "guest A cannot read guest B's travel");
+  ok(await updatedRows(`update guest_travel set guest_notes = 'x' where guest_id = $1`, [GUEST_B]) === 0, "guest A cannot update guest B's travel");
+  ok(await fails(`insert into guest_travel (project_id, guest_id) values ($1, $2)`, [P, GUEST_B]), 'guest A cannot insert travel for guest B');
+  const t = (await db.query(`insert into guest_travel (project_id, guest_id, pickup_needed, travel_status, hq_hotel, hq_room)
+    values ($1, $2, true, 'confirmed', 'Taj', '101') returning travel_status, hq_hotel, hq_room`, [P, GUEST])).rows[0];
+  ok(t.travel_status === 'requested' && t.hq_hotel === null && t.hq_room === null, 'guest insert cannot set travel_status, hq_hotel or hq_room');
+  const t2 = (await db.query(`update guest_travel set travel_status = 'confirmed', hq_hotel = 'Taj', hq_room = '101', guest_notes = 'late' where guest_id = $1
+    returning travel_status, hq_hotel, hq_room, guest_notes`, [GUEST])).rows[0];
+  ok(t2.travel_status === 'requested' && t2.hq_hotel === null && t2.hq_room === null && t2.guest_notes === 'late', 'guest update keeps HQ-only travel columns');
+  ok(await failsWith('42501', `update guest_travel set guest_id = $1 where guest_id = $2`, [CHILD, GUEST]), 'guest cannot move a travel request to another guest');
+  ok(await updatedRows(`delete from guest_travel where guest_id = $1`, [GUEST]) === 0, 'guest cannot delete a travel request');
+
+  // wishes
+  const w = (await db.query(`insert into guest_wishes (project_id, guest_id, body, show_on_wall, wall_status) values ($1, $2, 'So happy for you', true, 'approved') returning wall_status`, [P, GUEST])).rows[0];
+  ok(w.wall_status === 'pending', 'guest wish cannot self-approve');
+
+  // display-only RPCs are closed to guests
+  ok(await failsWith('42501', `select * from display_wall_stats()`), 'guest cannot call display_wall_stats');
+  ok(await failsWith('42501', `select * from display_project()`), 'guest cannot call display_project');
+});
+
+await as(OWNER, false, async () => {
+  ok(await count(`select sum(attending_guests) n from v_catering_headcount where project_id = $1`, [P]) === 3, 'HQ headcount totals all households');
+  ok(await count(`select sum(attending_plus_ones) n from v_catering_headcount where project_id = $1`, [P]) === 2, 'HQ headcount includes plus ones');
+  ok(await updatedRows(`update rsvps set status = 'maybe' where guest_id = $1`, [GUEST_B]) === 1, 'HQ can still set maybe');
+  await db.query(`update rsvps set status = 'attending' where guest_id = $1`, [GUEST_B]);
+  ok(await updatedRows(`update guest_travel set travel_status = 'confirmed', hq_hotel = 'Taj', hq_room = '101' where guest_id = $1`, [GUEST]) === 1, 'HQ sets travel_status, hotel and room');
+  // one attending rsvp on the invitation-only event: must never reach the wall
+  await db.query(`insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, 'attending')`, [P, PRIV, GUEST_B]);
+  await db.query(`insert into guest_wishes (project_id, guest_id, body, show_on_wall, wall_status) values ($1, $2, 'Approved blessing', true, 'approved')`, [P, GUEST_B]);
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from guest_travel`) === 2, 'viewer reads travel requests');
+  ok(await updatedRows(`update guest_travel set hq_room = '9'`) === 0, 'viewer cannot write travel requests');
+});
+
+await as(DISPLAY_DEV, true, async () => {
+  ok(await fails(`select claim_display('chandana-aniruddh-2027', 'wrong-key')`), 'claim_display rejects a bad key');
+  ok(await failsWith('42501', `select * from display_wall_stats()`), 'unclaimed session cannot call display_wall_stats');
+  await db.query(`select claim_display('chandana-aniruddh-2027', 'local-demo-display-key')`);
+  ok(await count(`select count(*) n from events where is_public`) === 3, 'display reads public events');
+  ok(await count(`select count(*) n from guest_wishes where wall_status <> 'approved' or not show_on_wall`) === 0, 'display reads no pending wishes');
+  ok(await count(`select count(*) n from guest_wishes where body = 'Approved blessing'`) === 1, 'display reads approved wishes');
+  for (const tbl of ['rsvps', 'guests', 'guest_travel', 'households', 'event_invitations']) {
+    ok(await count(`select count(*) n from ${tbl}`) === 0, `display reads 0 rows from ${tbl}`);
+  }
+  ok(await fails(`insert into guest_wishes (project_id, guest_id, body) values ($1, $2, 'x')`, [P, GUEST]), 'display cannot write wishes');
+  ok(await fails(`insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, 'attending')`, [P, EV2, GUEST]), 'display cannot insert rsvps');
+  ok(await updatedRows(`update rsvps set status = 'declined'`) === 0, 'display cannot update rsvps');
+  const stats = (await db.query(`select * from display_wall_stats()`)).rows;
+  ok(stats.length === 3 && !stats.some((s) => s.event_id === PRIV), 'display_wall_stats covers public events only');
+  ok(Object.keys(stats[0]).sort().join() === 'attending_guests,attending_plus_ones,event_id', 'display_wall_stats returns counts only');
+  ok(Number(stats.find((s) => s.event_id === EV).attending_guests) === 2 && Number(stats.find((s) => s.event_id === EV).attending_plus_ones) === 2, 'display_wall_stats counts guests and plus ones');
+  const proj = (await db.query(`select * from display_project()`)).rows;
+  ok(proj.length === 1 && proj[0].id === P && !('upi_id' in proj[0]), 'display_project returns its own project without upi_id');
+});
+
+await as(STRANGER, true, async () => {
+  ok(await failsWith('42501', `select * from my_household()`), 'stranger cannot call my_household');
+  ok(await failsWith('42501', `select * from display_wall_stats()`), 'stranger cannot call display_wall_stats');
+  ok(await count(`select count(*) n from guest_travel`) === 0, 'stranger reads 0 travel requests');
+  ok(await count(`select coalesce(sum(attending_guests), 0) n from v_catering_headcount`) === 0, 'stranger sees 0 attending');
+});
+await as(ROGUE, true, async () => {
+  ok(await count(`select count(*) n from guest_travel`) === 0, 'anonymous "owner" reads 0 travel requests');
+  ok(await updatedRows(`update guest_travel set hq_room = 'x'`) === 0, 'anonymous "owner" cannot write travel requests');
+});
+const anonPrivs = (await db.query(`select
+  has_table_privilege('anon', 'public.guest_travel', 'select') t,
+  has_function_privilege('anon', 'public.my_household()', 'execute') h,
+  has_function_privilege('anon', 'public.display_wall_stats()', 'execute') s,
+  has_function_privilege('anon', 'public.display_project()', 'execute') p`)).rows[0];
+ok(!anonPrivs.t && !anonPrivs.h && !anonPrivs.s && !anonPrivs.p, 'anon has no privilege on guest_travel or the Phase 5 RPCs');
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

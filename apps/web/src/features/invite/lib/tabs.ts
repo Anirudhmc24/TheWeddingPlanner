@@ -12,7 +12,7 @@ export interface InviteTab {
 }
 
 export const INVITE_TABS: readonly InviteTab[] = [
-  { id: 'itinerary', label: 'Itinerary', section: 'home', covers: ['home', 'schedule', 'rsvp', 'menu', 'games'] },
+  { id: 'itinerary', label: 'Itinerary', section: 'home', covers: ['home', 'schedule', 'rsvp', 'menu', 'travel', 'games'] },
   { id: 'camera', label: 'Camera', section: 'camera', covers: ['camera'] },
   { id: 'photos', label: 'My Photos', section: 'vault', covers: ['vault'] },
   { id: 'gifts', label: 'Wishes & Gifts', section: 'gifts', covers: ['gifts', 'wishes'] },

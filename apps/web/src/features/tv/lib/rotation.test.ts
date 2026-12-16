@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { buildSlides, currentAndNext, slideAt } from './rotation';
+
+const mehendi = { id: 'm', starts_at: '2027-04-28T10:30:00Z', ends_at: '2027-04-28T16:30:00Z' };
+const reception = { id: 'r', starts_at: '2027-04-29T13:30:00Z', ends_at: null };
+const events = [reception, mehendi];
+
+describe('currentAndNext', () => {
+  it('finds the running event and the one after it', () => {
+    expect(currentAndNext(events, new Date('2027-04-28T12:00:00Z'))).toEqual({ current: mehendi, next: reception });
+  });
+  it('has no current event between events', () => {
+    expect(currentAndNext(events, new Date('2027-04-29T00:00:00Z'))).toEqual({ current: null, next: reception });
+  });
+  it('treats an open-ended event as running for three hours', () => {
+    expect(currentAndNext(events, new Date('2027-04-29T16:00:00Z')).current).toEqual(reception);
+    expect(currentAndNext(events, new Date('2027-04-29T17:00:00Z')).current).toBeNull();
+  });
+});
+
+describe('buildSlides', () => {
+  it('orders welcome, upcoming events, then counts', () => {
+    const slides = buildSlides(events, new Map([['m', 12]]), new Date('2027-04-01T00:00:00Z'));
+    expect(slides.map((s) => (s.kind === 'event' ? s.event.id : s.kind))).toEqual(['welcome', 'm', 'r', 'counts']);
+  });
+  it('drops finished events and marks the running one live', () => {
+    const slides = buildSlides(events, new Map(), new Date('2027-04-29T14:00:00Z'));
+    expect(slides).toEqual([{ kind: 'welcome' }, { kind: 'event', event: reception, live: true }]);
+  });
+  it('skips the counts slide when nobody has said yes', () => {
+    const slides = buildSlides(events, new Map([['m', 0]]), new Date('2027-04-01T00:00:00Z'));
+    expect(slides.some((s) => s.kind === 'counts')).toBe(false);
+  });
+  it('is just the welcome card with no events', () => {
+    expect(buildSlides([], new Map(), new Date())).toEqual([{ kind: 'welcome' }]);
+  });
+});
+
+describe('slideAt', () => {
+  it('wraps around', () => {
+    expect(slideAt(['a', 'b', 'c'], 4)).toBe('b');
+    expect(slideAt([], 3)).toBeNull();
+  });
+});

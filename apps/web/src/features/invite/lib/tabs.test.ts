@@ -13,6 +13,7 @@ describe('invite tabs', () => {
   it('maps sections to tabs', () => {
     expect(tabForSection('home')).toBe('itinerary');
     expect(tabForSection('rsvp')).toBe('itinerary');
+    expect(tabForSection('travel')).toBe('itinerary');
     expect(tabForSection('camera')).toBe('camera');
     expect(tabForSection('vault')).toBe('photos');
     expect(tabForSection('wishes')).toBe('gifts');

@@ -1135,6 +1135,87 @@ export type Database = {
           },
         ]
       }
+      guest_travel: {
+        Row: {
+          arrival_at: string | null
+          arrival_mode: Database["public"]["Enums"]["travel_mode"] | null
+          arrival_ref: string | null
+          created_at: string
+          departure_at: string | null
+          departure_mode: Database["public"]["Enums"]["travel_mode"] | null
+          departure_ref: string | null
+          drop_needed: boolean
+          guest_id: string
+          guest_notes: string | null
+          hq_hotel: string | null
+          hq_room: string | null
+          id: string
+          needs_stay: boolean
+          pickup_needed: boolean
+          project_id: string
+          rooms: number | null
+          stay_check_in: string | null
+          stay_check_out: string | null
+          travel_status: Database["public"]["Enums"]["travel_status"]
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          arrival_at?: string | null
+          arrival_mode?: Database["public"]["Enums"]["travel_mode"] | null
+          arrival_ref?: string | null
+          created_at?: string
+          departure_at?: string | null
+          departure_mode?: Database["public"]["Enums"]["travel_mode"] | null
+          departure_ref?: string | null
+          drop_needed?: boolean
+          guest_id: string
+          guest_notes?: string | null
+          hq_hotel?: string | null
+          hq_room?: string | null
+          id?: string
+          needs_stay?: boolean
+          pickup_needed?: boolean
+          project_id: string
+          rooms?: number | null
+          stay_check_in?: string | null
+          stay_check_out?: string | null
+          travel_status?: Database["public"]["Enums"]["travel_status"]
+          updated_at?: string
+        }
+        Update: {
+          arrival_at?: string | null
+          arrival_mode?: Database["public"]["Enums"]["travel_mode"] | null
+          arrival_ref?: string | null
+          created_at?: string
+          departure_at?: string | null
+          departure_mode?: Database["public"]["Enums"]["travel_mode"] | null
+          departure_ref?: string | null
+          drop_needed?: boolean
+          guest_id?: string
+          guest_notes?: string | null
+          hq_hotel?: string | null
+          hq_room?: string | null
+          id?: string
+          needs_stay?: boolean
+          pickup_needed?: boolean
+          project_id?: string
+          rooms?: number | null
+          stay_check_in?: string | null
+          stay_check_out?: string | null
+          travel_status?: Database["public"]["Enums"]["travel_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guest_travel_guest_id_project_id_fkey"
+            columns: ["guest_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "guests"
+            referencedColumns: ["id", "project_id"]
+          },
+        ]
+      }
       guest_wishes: {
         Row: {
           body: string
@@ -3051,6 +3132,26 @@ export type Database = {
           project_slug: string
         }[]
       }
+      display_project: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          brand_config: Json
+          ends_on: string
+          id: string
+          name: string
+          slug: string
+          starts_on: string
+          timezone: string
+        }[]
+      }
+      display_wall_stats: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          attending_guests: number
+          attending_plus_ones: number
+          event_id: string
+        }[]
+      }
       duplicate_quotation_version: {
         Args: { p_quotation: string }
         Returns: string
@@ -3070,6 +3171,15 @@ export type Database = {
           storage_path_graded: string
           storage_path_thumb: string
           taken_at: string
+        }[]
+      }
+      my_household: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          age_group: Database["public"]["Enums"]["age_group"]
+          full_name: string
+          id: string
+          plus_ones_allowed: number
         }[]
       }
       purge_expired_biometrics: {
@@ -3131,6 +3241,8 @@ export type Database = {
       review_status: "pending" | "published" | "rejected" | "hidden"
       rsvp_status: "pending" | "attending" | "declined" | "maybe"
       task_status: "todo" | "in_progress" | "blocked" | "done"
+      travel_mode: "flight" | "train" | "road" | "other"
+      travel_status: "requested" | "confirmed" | "not_needed"
       vendor_engagement_status:
         | "shortlisted"
         | "negotiating"
@@ -3306,6 +3418,8 @@ export const Constants = {
       review_status: ["pending", "published", "rejected", "hidden"],
       rsvp_status: ["pending", "attending", "declined", "maybe"],
       task_status: ["todo", "in_progress", "blocked", "done"],
+      travel_mode: ["flight", "train", "road", "other"],
+      travel_status: ["requested", "confirmed", "not_needed"],
       vendor_engagement_status: [
         "shortlisted",
         "negotiating",

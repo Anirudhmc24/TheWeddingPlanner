@@ -56,17 +56,22 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Overview dashboard: due-soon payments, overdue tasks, headcount snapshot
 - **Gate:** typecheck ✔ · vitest 103/103 ✔ (money math, progress, rollup, filters, decision chains, inert payout loaders) · test:db ✔ (family/viewer write rights, progress view, decisions append-only + no cross-project supersede + spoof-proof author) · build ✔ · browser check with mocked Supabase ✔ (all 11 HQ screens render for owner and client_admin; client requests no cost table and sees no payouts; decisions UI has no edit/delete) · pgTAP ⏳ (no Docker; `004_ops.test.sql` written, not run).
 
-## Phase 5: Guest portal core
-- [ ] HQ: guests/households CRUD + CSV import, invitations per event, `issue_invite_token` bulk export (CSV / WhatsApp links, shown once)
-- [ ] `/invite/:token`: `signInAnonymously()` → `claim_invite` → session cache; home, schedule (venues + Maps), menu
-- [ ] RSVP per household member with dietary; `/hq/rsvp` headcount from `v_catering_headcount`
-- [ ] Announcements: HQ compose/publish; guest Realtime banner; `push-send` (VAPID) + subscribe flow; **"Copy for WhatsApp Broadcast"** formatter (`src/lib/whatsapp.ts` + tests)
-- **Gate:** standard + RLS: guest A can't see guest B outside the household; published announcement shows up within 2 s on a second device.
+## Phase 5: Guest portal, RSVP, travel, UPI blessings, TV wall ✅ (manual gate pending)
+- [x] Migrations `007`–`010` (RSVP guard, guest read hardening, `guest_travel`, display wall RPCs), applied to production 2026-12-16
+- [x] HQ: events/venues CRUD, guests/households + CSV import, invitations per event, invite-link export (shown once), travel requests, `/hq/rsvp` headcount
+- [x] `/invite/:token/*`: home, schedule (venues + Maps), RSVP per household member with dietary, travel & stay, menu
+- [x] Pulled forward from Phase 11: UPI QR + `upi://pay` card, wish form, HQ wish moderation
+- [x] Pulled forward from Phase 6: `/e/:slug/tv` with `claim_display` (schedule, RSVP counts, approved wishes)
+- **Gate:** vitest 222/222 ✔ · test:db ✔ · browser check with mocked Supabase ✔ (7 guest pages at 360px, TV at 1920×1080, 4 HQ pages) · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `006_guest_portal.test.sql` written, not run) · manual phone → RSVP → HQ check ⏳.
 
-## Phase 6: Games + TV wall
+## Phase 5b: Announcements and push
+- [ ] Announcements: HQ compose/publish; guest Realtime banner; `push-send` (VAPID) + subscribe flow; **"Copy for WhatsApp Broadcast"** formatter (`src/lib/whatsapp.ts` + tests)
+- **Gate:** standard + published announcement shows up within 2 s on a second device.
+
+## Phase 6: Games
 - [ ] Migration: `game_leaderboard(game_id)` definer RPC (first names + points only)
 - [ ] HQ game builder (trivia/poll/hunt/bingo), live controls (open/close question)
-- [ ] Guest play UI; `/e/:slug/tv` with `claim_display`, rotating leaderboard, live poll results, pinned wall items
+- [ ] Guest play UI; add leaderboard, live poll results and pinned wall items to the TV wall built in Phase 5
 - **Gate:** standard + guests can never read `game_answer_keys`; the TV session can't write anything.
 
 ## Phase 7: Disposable camera + Instax
@@ -91,8 +96,8 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - **Gate:** standard + RLS/RPC: no consent → no matches; withdrawal leaves nothing to match; signed URLs expire.
 
 ## Phase 11: Gifts and wishes
-- [ ] Experiences with chip-in progress; UPI QR (`qrcode.react`) + `upi://pay` deep link + iOS copy fallback with the ₹2,000 note (`src/lib/upi.ts` + tests)
-- [ ] "I've sent my gift" pledge flow; wishes (decoupled); `/hq/gifts` reconciliation + thank-you tracker
+- [ ] Experiences with chip-in progress (the UPI card and basic wishes were built in Phase 5)
+- [ ] "I've sent my gift" pledge flow; `/hq/gifts` reconciliation + thank-you tracker
 - **Gate:** standard + guests can't set a pledge status other than `pledged`.
 
 ## Phase 12: Hardening and launch

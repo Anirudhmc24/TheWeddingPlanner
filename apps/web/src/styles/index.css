@@ -81,6 +81,19 @@
   line-height: 1.3;
 }
 
+/* TV slide change: one slow crossfade, or a plain cut when motion is reduced. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="tv"] .wall-slide {
+    animation: wall-slide-in 900ms ease both;
+  }
+}
+
+@keyframes wall-slide-in {
+  from {
+    opacity: 0;
+  }
+}
+
 html,
 body,
 #root {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from 'react';
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate } from 'react-router';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { RequireHqSession } from '@/features/auth/RequireHqSession';
@@ -27,6 +27,26 @@ const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
 const DecisionsPage = lazy(() => import('@/features/decisions/DecisionsPage'));
 const IntakePage = lazy(() => import('@/features/intake/IntakePage'));
 
+const EventsPage = lazy(() => import('@/features/hq-events/EventsPage'));
+const GuestsPage = lazy(() => import('@/features/hq-guests/GuestsPage'));
+const RsvpBoardPage = lazy(() => import('@/features/hq-guests/RsvpBoardPage'));
+
+/** Guest sections that are built. The rest render a shell until their phase lands. */
+const INVITE_PAGES: Partial<Record<InviteSection, ComponentType>> = {
+  home: lazy(() => import('@/features/invite/HomePage')),
+  schedule: lazy(() => import('@/features/invite/SchedulePage')),
+  rsvp: lazy(() => import('@/features/invite/RsvpPage')),
+  travel: lazy(() => import('@/features/invite/TravelPage')),
+  menu: lazy(() => import('@/features/invite/MenuPage')),
+  gifts: lazy(() => import('@/features/invite/GiftsPage')),
+  wishes: lazy(() => import('@/features/invite/WishesPage')),
+};
+
+function inviteElement(section: InviteSection): ReactNode {
+  const Section = INVITE_PAGES[section];
+  return Section ? <Page><Section /></Page> : <RouteShell title={section} phase={INVITE_PHASE[section]} />;
+}
+
 function Page({ children }: { children: ReactNode }) {
   return <Suspense fallback={<p className="text-muted">Loading…</p>}>{children}</Suspense>;
 }
@@ -52,6 +72,12 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><IntakePage /></Page>;
     case 'decisions':
       return <Page><DecisionsPage /></Page>;
+    case 'events':
+      return <Page><EventsPage /></Page>;
+    case 'guests':
+      return <Page><GuestsPage /></Page>;
+    case 'rsvp':
+      return <Page><RsvpBoardPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }
@@ -70,7 +96,7 @@ const HQ_PHASE: Record<HqSection, string> = {
   guests: 'Phase 5',
   rsvp: 'Phase 5',
   events: 'Phase 5',
-  announcements: 'Phase 5',
+  announcements: 'Phase 5b',
   games: 'Phase 6',
   photos: 'Phase 9',
   gifts: 'Phase 11',
@@ -81,6 +107,7 @@ const INVITE_PHASE: Record<InviteSection, string> = {
   home: 'Phase 5',
   schedule: 'Phase 5',
   rsvp: 'Phase 5',
+  travel: 'Phase 5',
   menu: 'Phase 5',
   games: 'Phase 6',
   camera: 'Phase 7',
@@ -140,8 +167,8 @@ export const router = createBrowserRouter([
             element: <InviteLayout />,
             children: INVITE_SECTIONS.map((section) =>
               section === 'home'
-                ? { index: true, element: <RouteShell title="Welcome" phase={INVITE_PHASE.home} /> }
-                : { path: section, element: <RouteShell title={section} phase={INVITE_PHASE[section]} /> },
+                ? { index: true, element: inviteElement('home') }
+                : { path: section, element: inviteElement(section) },
             ),
           },
         ],

@@ -24,3 +24,28 @@ insert into public.guests (id, project_id, household_id, full_name, age_group) v
 insert into public.guest_invites (guest_id, project_id, token_hash) values
   ('00000000-0000-4000-8000-000000000501', '00000000-0000-4000-8000-000000000101',
    sha256(convert_to('local-demo-token-0000000000', 'UTF8')));
+
+-- A second household, an invitation-only event and a wall key (Phase 5).
+update public.guests set plus_ones_allowed = 2 where id = '00000000-0000-4000-8000-000000000501';
+
+insert into public.households (id, project_id, name, side) values
+  ('00000000-0000-4000-8000-000000000402', '00000000-0000-4000-8000-000000000101', 'Other Family', 'bride');
+
+insert into public.guests (id, project_id, household_id, full_name, age_group, phone, notes) values
+  ('00000000-0000-4000-8000-000000000503', '00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000402', 'Demo Friend', 'adult', '+919800000003', 'HQ-only note');
+
+insert into public.events (id, project_id, venue_id, name, slug, starts_at, sort, is_public) values
+  ('00000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000101', '00000000-0000-4000-8000-000000000201',
+   'Family Dinner', 'family-dinner', '2027-04-30 20:00+05:30', 40, false);
+
+insert into public.event_invitations (event_id, guest_id, project_id) values
+  ('00000000-0000-4000-8000-000000000304', '00000000-0000-4000-8000-000000000503', '00000000-0000-4000-8000-000000000101');
+
+-- /invite/local-demo-token-b-0000000000
+insert into public.guest_invites (guest_id, project_id, token_hash) values
+  ('00000000-0000-4000-8000-000000000503', '00000000-0000-4000-8000-000000000101',
+   sha256(convert_to('local-demo-token-b-0000000000', 'UTF8')));
+
+-- /e/chandana-aniruddh-2027/tv?k=local-demo-display-key
+insert into public.display_keys (project_id, label, key_hash) values
+  ('00000000-0000-4000-8000-000000000101', 'Local demo wall', sha256(convert_to('local-demo-display-key', 'UTF8')));

@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 4 (payments, budget, tasks, decisions on top of Phase 2 vendors/quotes). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 5 (guest portal and TV wall on top of the Phase 2–4 HQ). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -76,7 +76,7 @@ Supabase gives anonymous users the **`authenticated`** Postgres role. So:
 | Tier | Read | Write | Tables |
 |---|---|---|---|
 | CLIENT_READ | any project member | internal | quotations, quotation_items/terms, payment_schedules, project_vendors, photos |
-| EDITOR | any project member | internal + client_admin + family | events, venues, guests, households, invitations, rsvps, menus, announcements, payments, budget, tasks, games, captures, gifts, wishes |
+| EDITOR | any project member | internal + client_admin + family | events, venues, guests, households, invitations, rsvps, guest_travel, menus, announcements, payments, budget, tasks, games, captures, gifts, wishes |
 | INTERNAL | internal | internal | **quotation_costs, quotation_item_costs, vendor_payouts, vendor_price_history**, whatsapp_intake_queue, camera_ingest_credentials, luts, game_answer_keys, display_*, guest_sessions, biometric_consents (HQ side), push_subscriptions |
 | NONE | — | service role / definer RPCs | app_config, guest_invites, photo_faces, guest_face_enrollments |
 
@@ -98,6 +98,8 @@ RLS decides *which rows* a guest may write. `BEFORE` triggers decide *which colu
 |---|---|
 | `guest_capture_guard` | film quota (advisory-locked count), wall moderation forced to `pending` |
 | `guest_wish_guard` | wall moderation forced to `pending` |
+| `guest_rsvp_guard` | only `attending`/`declined`; plus-ones capped at the guest's allowance; `responded_by`/`responded_at` server-set |
+| `guest_travel_guard` | `travel_status`, `hq_hotel`, `hq_room` are HQ-only |
 | `gift_pledge_guard` | status forced to `pledged`; reconciliation fields are HQ-only |
 | `game_response_guard` | scoring computed server-side from `game_answer_keys` (never readable by guests); rejects closed questions |
 | `biometric_consent_guard` | explicit grant only; guardian fields required for minors; server-set timestamps and expiry |
@@ -133,7 +135,7 @@ Supabase rate-limits anonymous sign-ins **per IP**, and a whole reception hall c
 | Quotes | quotations, quotation_items, quotation_terms (inclusion/exclusion/term), payment_schedules, 🔒quotation_costs, 🔒quotation_item_costs, `v_quote_margins` |
 | Intake | whatsapp_intake_queue (raw evidence + `extracted` jsonb + approval trail) |
 | Money/ops | payments, 🔒vendor_payouts, budget_categories, budget_lines, `v_budget_lines`, `v_payment_schedule_progress`, tasks, task_assignees, decisions, audit_log |
-| Guests | venues, events (`film_quota`, `reveal_at`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
+| Guests | venues, events (`film_quota`, `reveal_at`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, guest_travel (009), menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
 | Games/TV | games, game_questions, 🔒game_answer_keys, game_responses, display_keys, display_sessions |
 | Camera | guest_captures |
 | Photos | luts, camera_ingest_credentials, photos (`UNIQUE(project_id, sha256_hash)`), photo_faces (`vector(512)`, HNSW cosine), biometric_consents, guest_face_enrollments |
@@ -151,6 +153,9 @@ Child tables carry `project_id` and use **composite foreign keys** `(parent_id, 
 | `claim_display(slug, key)` | TV wall | |
 | `issue_invite_token(guest)` | HQ editor | rotates the token |
 | `issue_display_key(project, label)` | internal staff | |
+| `my_household()` | guest | definer; names, age group and plus-one allowance only (guests can't select `guests`) |
+| `display_project()` | TV wall | definer; wall-safe project columns |
+| `display_wall_stats()` | TV wall | definer; attending counts for public events only |
 | `get_default_project()` | HQ user | |
 | `match_my_photos(solo_only, threshold, limit)` | guest | |
 | `withdraw_biometric_consent(guest?)` | guest, or internal staff on request | |
@@ -221,7 +226,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–005). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–010 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -243,6 +248,8 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **Known gaps (Phase 4).** (1) pgTAP `004_ops.test.sql` has not run (no Docker). (2) Task assignees list members as role + short id until `profiles` becomes readable to teammates (the Phase 1 gap). (3) Payment receipts are shown through 15-minute signed URLs; there is no inline preview. (4) The overview headcount reads `v_catering_headcount` and stays empty until Phase 5 RSVPs exist.
 - **Known gaps (Phase 2).** (1) The one-time `/legacy-starter` importer was skipped: that folder does not exist in the repo. (2) The manual client_admin network-tab check is pending until a Resend sending domain is verified. (3) pgTAP (`003_quote_margin_isolation.test.sql`) has not run: no Docker. (4) Vendor portfolio files are signed only for internal staff, because they live in the org-internal `_org/` area; clients see captions only.
 - **Known gaps (Phase 1).** (1) `profiles` is own-row-only RLS, so Settings shows other members as role + short id, not names; a later policy is needed. (2) Fraunces is named in the `invite` and `tv` themes but not bundled, so those headings fall back to Georgia until the font is self-hosted (needed for offline anyway). (3) The TV wall never prompts for a service-worker update; it picks one up on the next manual reload. (4) Owner sign-in is verified on the real project (email link + code via Resend). Custom SMTP currently uses Resend's test sender, which only emails the Resend account owner; a verified domain is required before any other HQ user (client_admin, family) can sign in. The Google provider is not configured.
+- **2026-12-16, Phase 5.** Scope: announcements, push and the WhatsApp formatter moved to Phase 5b; the UPI card, basic wishes and the TV wall were pulled forward. `008` drops `guest_read` on `guests` and `households` (both exposed contact details or HQ notes) in favour of `my_household()`, and scopes guest reads of `menu_items` to events the guest can see. `guest_travel` has no internal-notes column on purpose: the household can read its whole row. The wall gets RSVP counts from a definer RPC and polls every 30 s, because RLS hides `rsvps` from displays and Realtime doesn't announce a wish that becomes unreadable.
+- **Known gaps (Phase 5).** (1) pgTAP `006_guest_portal.test.sql` has not run (no Docker). (2) Browser checks ran against mocked Supabase only. (3) A display session can still read invitation-only events and their menus, plus `projects.upi_id`, through PostgREST; the wall UI doesn't show them, but RLS doesn't stop a holder of the display link. (4) `venues.notes` is readable by guests and displays. (5) The UPI URI parameters were not checked against the NPCI linking spec or tried in a real UPI app.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
 

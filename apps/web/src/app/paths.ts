@@ -27,6 +27,7 @@ export const INVITE_SECTIONS = [
   'home',
   'schedule',
   'rsvp',
+  'travel',
   'menu',
   'games',
   'camera',
