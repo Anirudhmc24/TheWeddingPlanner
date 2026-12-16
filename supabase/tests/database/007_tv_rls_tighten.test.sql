@@ -6,9 +6,6 @@ create extension if not exists pgtap with schema extensions;
 select plan(13);
 
 -- fixtures (as the table owner) ------------------------------------------------
--- 001's check uses {2,256}, above Postgres' 255 repetition limit, so it rejects every
--- non-null upi_id. Dropped for this transaction only; the test needs a real value.
-alter table public.projects drop constraint if exists projects_upi_id_check;
 update public.projects set upi_id = 'couple@okaxis' where id = '00000000-0000-4000-8000-000000000101';
 insert into auth.users (id, is_anonymous, aud, role) values
   ('10000000-0000-4000-8000-000000000011', true, 'authenticated', 'authenticated'),

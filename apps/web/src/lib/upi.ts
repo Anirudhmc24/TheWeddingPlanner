@@ -1,7 +1,7 @@
 import { parsePaise, toDecimalString } from './money';
 
 /** Same shape as the check constraint on projects.upi_id. */
-const VPA_RE = /^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9.-]{1,63}$/;
+const VPA_RE = /^[A-Za-z0-9._-]{2,255}@[A-Za-z][A-Za-z0-9.-]{1,63}$/;
 const NOTE_MAX = 50;
 
 export function isValidVpa(value: string): boolean {

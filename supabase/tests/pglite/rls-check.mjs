@@ -585,10 +585,15 @@ ok(!anonPrivs.t && !anonPrivs.h && !anonPrivs.s && !anonPrivs.p, 'anon has no pr
 
 // --- 011: a display link reads public events, their menus, and no projects row -----
 const UPI = 'couple@okaxis';
-// 001's check uses {2,256}, above Postgres' 255 repetition limit, so it rejects every
-// non-null upi_id. Drop it in this throwaway database: the checks below need a real value.
-await db.exec(`alter table projects drop constraint projects_upi_id_check`);
 const pubMenu = await as(OWNER, false, async () => {
+  // 012: the check constraint on upi_id compiles and still validates.
+  const setUpi = `update projects set upi_id = $1 where id = $2`;
+  for (const bad of ['', 'a@okaxis', 'couple', 'couple@', 'couple@1bank', 'cou ple@okaxis', `${'a'.repeat(256)}@okaxis`]) {
+    ok(await failsWith('23514', setUpi, [bad, P]), `upi_id check rejects ${bad.length > 40 ? 'a 256-character name' : JSON.stringify(bad)}`);
+  }
+  for (const good of ['ab@okaxis', `${'a'.repeat(255)}@okaxis`, null]) {
+    ok(!(await fails(setUpi, [good, P])), `upi_id check accepts ${good === null ? 'null' : good.length > 40 ? 'a 255-character name' : good}`);
+  }
   ok(await updatedRows(`update projects set upi_id = $1 where id = $2`, [UPI, P]) === 1, 'fixture: project has a upi_id');
   const m = (await db.query(`insert into menus (project_id, event_id, title) values ($1, $2, 'Lunch') returning id`, [P, EV])).rows[0].id;
   await db.query(`insert into menu_items (project_id, menu_id, name) values ($1, $2, 'Bisi bele bath')`, [P, m]);

@@ -12,7 +12,7 @@ export interface SettingsForm {
 export type SettingsErrors = Partial<Record<'dates' | 'upiId' | 'upiPayeeName', string>>;
 
 // A UPI virtual payment address: handle@psp (e.g. name@okaxis).
-const UPI_ID_RE = /^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$/;
+const UPI_ID_RE = /^[A-Za-z0-9._-]{2,255}@[A-Za-z][A-Za-z0-9]{1,63}$/;
 
 export function isValidUpiId(value: string): boolean {
   return UPI_ID_RE.test(value);

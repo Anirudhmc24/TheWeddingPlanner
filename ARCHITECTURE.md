@@ -226,7 +226,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–011 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–012 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -251,7 +251,8 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **2026-12-16, Phase 5.** Scope: announcements, push and the WhatsApp formatter moved to Phase 5b; the UPI card, basic wishes and the TV wall were pulled forward. `008` drops `guest_read` on `guests` and `households` (both exposed contact details or HQ notes) in favour of `my_household()`, and scopes guest reads of `menu_items` to events the guest can see. `guest_travel` has no internal-notes column on purpose: the household can read its whole row. The wall gets RSVP counts from a definer RPC and polls every 30 s, because RLS hides `rsvps` from displays and Realtime doesn't announce a wish that becomes unreadable.
 - **Known gaps (Phase 5).** (1) pgTAP `006_guest_portal.test.sql` has not run (no Docker). (2) Browser checks ran against mocked Supabase only. (3) A display session can still read invitation-only events and their menus, plus `projects.upi_id`, through PostgREST; the wall UI doesn't show them, but RLS doesn't stop a holder of the display link. (4) `venues.notes` is readable by guests and displays. (5) The UPI URI parameters were not checked against the NPCI linking spec or tried in a real UPI app.
 - **2026-12-16, TV RLS.** `011_tv_rls_tighten.sql` closes Phase 5 gap (3): displays read only `is_public` events and their menus, and lose their `projects` row entirely (column privileges can't separate displays from guests or HQ, which share the `authenticated` role). The wall header comes from `display_project()`; guests keep the row for `upi_id`.
-- **Known gaps (TV RLS).** (1) pgTAP `007_tv_rls_tighten.test.sql` has not run (no Docker). (2) `venues`, published `announcements`, non-draft `games` and approved wall `guest_captures` are still project-wide for displays, including rows tied to invitation-only events. (3) The `projects.upi_id` check constraint from 001 uses `{2,256}`, above Postgres' 255 repetition limit, so every non-null `upi_id` write fails, in production too. Needs its own migration; the 011 tests drop the constraint locally.
+- **Known gaps (TV RLS).** (1) pgTAP `007_tv_rls_tighten.test.sql` has not run (no Docker). (2) `venues`, published `announcements`, non-draft `games` and approved wall `guest_captures` are still project-wide for displays, including rows tied to invitation-only events.
+- **2026-12-16, UPI constraint.** The `projects.upi_id` check from 001 used `{2,256}`, above Postgres' 255 regex repetition limit, so every non-null write failed. `012_fix_upi_id_constraint.sql` recreates it with `{2,255}`. pgTAP `008_upi_id_constraint.test.sql` has not run (no Docker).
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
 
