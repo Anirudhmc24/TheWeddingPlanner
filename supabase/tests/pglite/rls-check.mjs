@@ -636,5 +636,29 @@ await db.query(`update events set is_public = true where id = $1`, [EV]);
 ok((await db.query(`select has_function_privilege('anon', 'private.display_can_see_event(uuid)', 'execute') a`)).rows[0].a === false,
   'anon cannot execute display_can_see_event');
 
+// --- 013: nobody but the database owner can grant org ownership ------------------
+const grantOwner = `select private.grant_bootstrap_owner($1)`;
+for (const [who, uid, isAnon] of [
+  ['stranger', STRANGER, true], ['guest', DEV_A, true], ['display', DISPLAY_DEV, true],
+  ['client_admin', CLIENT, false], ['family', FAMILY, false], ['viewer', VIEWER, false],
+]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', grantOwner, [uid]), `${who} cannot call grant_bootstrap_owner`);
+  });
+  ok(await count(`select count(*) n from organization_members where user_id = $1`, [uid]) === 0, `${who} did not become an org member`);
+}
+ok((await db.query(`select has_function_privilege('anon', 'private.grant_bootstrap_owner(uuid)', 'execute') a`)).rows[0].a === false,
+  'anon cannot execute grant_bootstrap_owner');
+// The signup trigger still reaches it, because handle_new_user() is SECURITY DEFINER.
+const OWNER_AGAIN = '10000000-0000-4000-8000-000000000021';
+await db.query(`update app_config set value = 'owner-again@example.com' where key = 'owner_email'`);
+await db.exec(`grant insert on auth.users to authenticated`);
+await as(STRANGER, true, async () => {
+  await db.query(`insert into auth.users (id, email) values ($1, 'owner-again@example.com')`, [OWNER_AGAIN]);
+});
+await db.exec(`revoke insert on auth.users from authenticated`);
+ok(await count(`select count(*) n from organization_members where user_id = $1 and role = 'owner'`, [OWNER_AGAIN]) === 1,
+  'owner bootstrap still works from the signup trigger, even when the inserting role lacks execute');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
