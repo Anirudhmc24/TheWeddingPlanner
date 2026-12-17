@@ -262,6 +262,7 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - The server has no plaintext token, so the invite page stores its own path in IndexedDB on the guest's device at opt-in and the service worker opens that on tap. This is the one place the app itself persists a plaintext invite token, and it is client-side only.
   - Invite routes swap in `invite.webmanifest` (no `start_url`), since the app manifest starts at `/hq`.
   - Unverified: pgTAP 010 not run (no Docker); no run against hosted Realtime, the Edge runtime (incl. `npm:web-push`), a push service or an iPhone home-screen install. 014-016 were applied to production on 2026-12-16 and `database.ts` regenerated from it.
+  - A browser push subscription is bound to the VAPID public key it was created with, and the push service answers 410 when the server signs with another. The key in `VITE_VAPID_PUBLIC_KEY` and the `VAPID_PUBLIC_KEY` secret must be the same; compare them by SHA-256, since `supabase secrets list` shows digests. The invite page replaces a subscription whose key differs, and `push-send` logs the push service's status (never endpoints or keys).
   - Deploy order matters: 014 before the announcements UI goes live, otherwise the old project-wide read policy shows private-event announcements to every guest and the TV.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
