@@ -580,6 +580,7 @@ export type Database = {
       }
       events: {
         Row: {
+          camera_kind: Database["public"]["Enums"]["capture_kind"] | null
           created_at: string
           description: string | null
           dress_code: string | null
@@ -598,6 +599,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          camera_kind?: Database["public"]["Enums"]["capture_kind"] | null
           created_at?: string
           description?: string | null
           dress_code?: string | null
@@ -615,6 +617,7 @@ export type Database = {
           venue_id?: string | null
         }
         Update: {
+          camera_kind?: Database["public"]["Enums"]["capture_kind"] | null
           created_at?: string
           description?: string | null
           dress_code?: string | null
@@ -965,6 +968,36 @@ export type Database = {
             columns: ["guest_id", "project_id"]
             isOneToOne: false
             referencedRelation: "guests"
+            referencedColumns: ["id", "project_id"]
+          },
+        ]
+      }
+      guest_capture_moderation: {
+        Row: {
+          capture_id: string
+          moderated_at: string
+          moderated_by: string | null
+          project_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          capture_id: string
+          moderated_at?: string
+          moderated_by?: string | null
+          project_id: string
+        }
+        Update: {
+          capture_id?: string
+          moderated_at?: string
+          moderated_by?: string | null
+          project_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "guest_capture_moderation_capture_id_project_id_fkey"
+            columns: ["capture_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "guest_captures"
             referencedColumns: ["id", "project_id"]
           },
         ]
@@ -3156,12 +3189,50 @@ export type Database = {
           },
         ]
       }
+      v_wall_queue_counts: {
+        Row: {
+          captures: number | null
+          event_id: string | null
+          project_id: string | null
+          wall_status: Database["public"]["Enums"]["wall_status"] | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "guest_captures_event_id_project_id_fkey"
+            columns: ["event_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id", "project_id"]
+          },
+          {
+            foreignKeyName: "guest_captures_event_id_project_id_fkey"
+            columns: ["event_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "v_catering_headcount"
+            referencedColumns: ["event_id", "project_id"]
+          },
+        ]
+      }
     }
     Functions: {
       add_invite_token: { Args: { p_guest_id: string }; Returns: string }
       approve_intake: {
         Args: { p_intake: string; p_payload: Json }
         Returns: Json
+      }
+      camera_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          event_id: string
+          event_name: string
+          film_quota: number
+          kind: Database["public"]["Enums"]["capture_kind"]
+          reveal_at: string
+          revealed: boolean
+          server_now: string
+          shots_used: number
+        }[]
       }
       claim_announcement_push: {
         Args: { p_announcement: string }
@@ -3195,6 +3266,16 @@ export type Database = {
           slug: string
           starts_on: string
           timezone: string
+        }[]
+      }
+      display_wall_captures: {
+        Args: { p_limit?: number }
+        Returns: {
+          caption: string
+          capture_id: string
+          display_name: string
+          storage_path: string
+          taken_at: string
         }[]
       }
       display_wall_stats: {

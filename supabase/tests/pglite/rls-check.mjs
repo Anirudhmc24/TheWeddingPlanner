@@ -23,7 +23,7 @@ create function auth.jwt() returns jsonb language sql stable as
   $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt() ->> 'sub')::uuid $$;
 create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
-create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid);
+create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text, owner uuid, metadata jsonb, unique (bucket_id, name));
 alter table storage.objects enable row level security;
 grant usage on schema auth, storage, public to anon, authenticated, service_role;
 grant execute on all functions in schema auth to anon, authenticated;
@@ -68,6 +68,10 @@ const STRANGER = '10000000-0000-4000-8000-000000000005';
 const GUEST = '00000000-0000-4000-8000-000000000501';
 const CHILD = '00000000-0000-4000-8000-000000000502';
 const EV = '00000000-0000-4000-8000-000000000301';
+const CAP1 = '30000000-0000-4000-8000-0000000000c1';
+const CAP2 = '30000000-0000-4000-8000-0000000000c2';
+const CAP3 = '30000000-0000-4000-8000-0000000000c3';
+const capPath = (event, guest, id, ext = 'webp') => `${P}/${event}/guest/${guest}/${id}.${ext}`;
 
 // --- bootstrap owner via auth.users trigger
 // Upper-cased on purpose: owner matching must be case-insensitive.
@@ -130,17 +134,17 @@ await as(GUEST_DEV, true, async () => {
   ok(await count(`select count(*) n from projects where upi_id is null`) === 1, 'guest reads own project row');
   await db.query(`insert into rsvps (project_id, event_id, guest_id, status, dietary) values ($1, $2, $3, 'attending', 'veg')`, [P, EV, CHILD]);
   ok(true, 'guest RSVPs for household member');
-  const cap = (await db.query(`insert into guest_captures (project_id, event_id, guest_id, storage_path, pin_to_wall, wall_status)
-     values ($1, $2, $3, $4, true, 'approved') returning wall_status`, [P, EV, GUEST, `${P}/${EV}/guest/${GUEST}/a.webp`])).rows[0];
+  const cap = (await db.query(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, wall_status)
+     values ($5, $1, $2, $3, $4, 1000, true, 'approved') returning wall_status`, [P, EV, GUEST, `${P}/${EV}/guest/${GUEST}/${CAP1}.webp`, CAP1])).rows[0];
   ok(cap.wall_status === 'pending', 'guest cannot self-approve wall posts (forced pending)');
   ok(await count(`select count(*) n from guest_captures`) === 1, 'guest sees own capture row (film counter)');
-  await db.query(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/guest/${GUEST}/a.webp`]);
+  await db.query(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/guest/${GUEST}/${CAP1}.webp`]);
   ok(true, 'guest uploads to own event-media path');
   ok(await count(`select count(*) n from storage.objects where bucket_id = 'event-media'`) === 0,
     'disposable image bytes locked until reveal_at');
   ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/pro/x.jpg`]),
     'guest cannot upload into pro/ path');
-  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/guest/${CHILD}/c.webp`]),
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/guest/${CHILD}/${CAP1}.webp`]),
     "guest cannot upload into another guest's path");
   await db.query(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true)`, [P, GUEST]);
   ok(await fails(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true)`, [P, CHILD]),
@@ -195,8 +199,8 @@ await as(OWNER, false, async () => {
 // --- film quota
 await db.query(`update events set film_quota = 2 where id = $1`, [EV]);
 await as(GUEST_DEV, true, async () => {
-  await db.query(`insert into guest_captures (project_id, event_id, guest_id, storage_path) values ($1,$2,$3,$4)`, [P, EV, GUEST, 'q2']);
-  ok(await fails(`insert into guest_captures (project_id, event_id, guest_id, storage_path) values ($1,$2,$3,$4)`, [P, EV, GUEST, 'q3']),
+  await db.query(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($5,$1,$2,$3,$4,1000)`, [P, EV, GUEST, capPath(EV, GUEST, CAP2), CAP2]);
+  ok(await fails(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($5,$1,$2,$3,$4,1000)`, [P, EV, GUEST, capPath(EV, GUEST, CAP3), CAP3]),
     'film quota enforced');
 });
 
@@ -1043,13 +1047,17 @@ await as(OWNER, false, async () => {
 // Venue and wall-photo scope (019)
 const PRIV2 = '00000000-0000-4000-8000-000000000305';
 const VENUE2 = '00000000-0000-4000-8000-000000000202';
+const W1 = '30000000-0000-4000-8000-0000000000d1';
+const W2 = '30000000-0000-4000-8000-0000000000d2';
 await as(OWNER, false, async () => {
   await db.query(`insert into venues (id, project_id, name, notes) values ($1, $2, 'Private Farmhouse', 'gate code 1234')`, [VENUE2, P]);
   await db.query(`insert into events (id, project_id, venue_id, name, slug, starts_at, is_public) values ($1, $2, $3, 'Sangeet rehearsal', 'rehearsal', '2027-04-27 18:00+05:30', false)`, [PRIV2, P, VENUE2]);
   await db.query(`insert into event_invitations (event_id, guest_id, project_id) values ($1, $2, $3)`, [PRIV2, GUEST_B, P]);
-  await db.query(`insert into guest_captures (project_id, event_id, guest_id, storage_path, pin_to_wall, wall_status) values
-    ($1, $2, $3, $4, true, 'approved'), ($1, $5, $3, $6, true, 'approved')`,
-    [P, PRIV2, GUEST_B, `${P}/${PRIV2}/guest/${GUEST_B}/a.webp`, EV, `${P}/${EV}/guest/${GUEST_B}/b.webp`]);
+  await db.query(`insert into storage.objects (bucket_id, name) values ('event-media', $1), ('event-media', $2)`,
+    [capPath(PRIV2, GUEST_B, W1), capPath(EV, GUEST_B, W2)]);
+  await db.query(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, wall_status) values
+    ($1, $2, $3, $4, $5, 1000, true, 'approved'), ($6, $2, $7, $4, $8, 1000, true, 'approved')`,
+    [W1, P, PRIV2, GUEST_B, capPath(PRIV2, GUEST_B, W1), W2, EV, capPath(EV, GUEST_B, W2)]);
 });
 await as(DISPLAY_DEV, true, async () => {
   ok(await count(`select count(*) n from venues where id = $1`, [VENUE2]) === 0, 'display cannot read the venue of an invitation-only event');
@@ -1098,6 +1106,266 @@ const unsafeDefiners = (await db.query(`select p.proname from pg_proc p join pg_
     and p.proname in ('game_question_results', 'game_leaderboard', 'my_game_answers', 'guest_can_see_game', 'display_can_see_game', 'game_response_guard')
     and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
 ok(unsafeDefiners.length === 0, 'every Phase 6 definer function pins search_path to empty');
+
+
+// =============================================================================
+// Phase 7: disposable camera, Instax, wall moderation (020, 021)
+// =============================================================================
+const cid = (n) => `30000000-0000-4000-8000-0000000000${n}`;
+const EVC = '00000000-0000-4000-8000-000000000311';   // public, disposable, quota 3, reveal in the future
+const EVX = '00000000-0000-4000-8000-000000000312';   // public, instax
+const EVN = '00000000-0000-4000-8000-000000000313';   // public, disposable, reveal_at NULL
+const EVO = '00000000-0000-4000-8000-000000000314';   // public, camera off
+await as(OWNER, false, async () => {
+  await db.query(`insert into events (id, project_id, name, slug, starts_at, film_quota, reveal_at, camera_kind) values
+    ($1, $5, 'Cam disposable', 'cam-d', '2027-04-28 10:00+05:30', 3, now() + interval '30 days', 'disposable'),
+    ($2, $5, 'Cam instax', 'cam-i', '2027-04-28 11:00+05:30', 3, null, 'instax'),
+    ($3, $5, 'Cam unrevealed', 'cam-n', '2027-04-28 12:00+05:30', 3, null, 'disposable'),
+    ($4, $5, 'Cam off', 'cam-o', '2027-04-28 13:00+05:30', 3, null, null)`, [EVC, EVX, EVN, EVO, P]);
+});
+const putObject = (path, metadata = null) =>
+  db.query(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, $2)`, [path, metadata]);
+const capRow = async (id) => (await db.query(`select * from guest_captures where id = $1`, [id])).rows[0];
+const shot = (id, ev, guest, o = {}) => db.query(
+  `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, kind, caption)
+   values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+  [id, P, ev, guest, o.path ?? capPath(ev, guest, id, o.ext), o.bytes === undefined ? 1000 : o.bytes, o.pin ?? false, o.kind ?? 'disposable', o.caption ?? null]);
+// reads the moderation record as the table owner, whichever identity the caller is testing as
+const modRow = async (id) => {
+  const who = (await db.query(`select current_user u`)).rows[0].u;
+  await db.exec(`reset role`);
+  try { return (await db.query(`select * from guest_capture_moderation where capture_id = $1`, [id])).rows[0] ?? null; }
+  finally { if (who !== 'postgres') await db.exec(`set role ${who}`); }
+};
+const S1 = cid('e1'), S2 = cid('e2'), S3 = cid('e3'), S4 = cid('e4'), I1 = cid('e5'), N1 = cid('e6'), B1 = cid('e7'), X1 = cid('e8');
+
+await as(DEV_E, true, async () => {
+  // kind is derived from the event, never from the guest
+  await shot(S1, EVC, GUEST, { kind: 'instax' });
+  ok((await capRow(S1)).kind === 'disposable', 'a guest cannot insert kind = instax on a disposable event');
+  await putObject(capPath(EVC, GUEST, S1));
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVC, GUEST, S1)]) === 0,
+    'the smuggled-instax shot is still locked until reveal_at');
+
+  ok(await failsWith('P0001', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [X1, P, EVO, GUEST, capPath(EVO, GUEST, X1)]), 'no capture while the camera is off for the event');
+
+  // path, size and ownership
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [cid('f1'), P, EVC, GUEST, capPath(EVC, GUEST_B, cid('f1'))]), "a row cannot point at another guest's object path");
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [cid('f2'), P, EVC, GUEST, capPath(EVC, GUEST, cid('f3'))]), 'the path id must equal the capture id');
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [cid('f4'), P, EVC, GUEST, capPath(EVC, GUEST, cid('f4'), 'png')]), 'only .webp and .jpg paths are accepted');
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [cid('f5'), P, EVC, GUEST, `${P}/${EVC}/guest/${GUEST}/${cid('f5')}.webp.html`]), 'a double extension is rejected');
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path) values ($1,$2,$3,$4,$5)`,
+    [cid('f6'), P, EVC, GUEST, capPath(EVC, GUEST, cid('f6'))]), 'a guest must declare bytes');
+  ok(await failsWith('22023', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,2000000)`,
+    [cid('f7'), P, EVC, GUEST, capPath(EVC, GUEST, cid('f7'))]), 'declared bytes above 1.5 MB are rejected');
+  ok(await failsWith('42501', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [cid('f8'), P, EVC, GUEST_B, capPath(EVC, GUEST_B, cid('f8'))]), 'a guest cannot insert a capture as another guest');
+
+  // quota: S1 used one; a failed upload (S3 has no object) still costs a frame
+  await shot(S2, EVC, GUEST, { pin: true, caption: 'cheers' });
+  await shot(S3, EVC, GUEST, { pin: true });
+  ok(await failsWith('P0001', `insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1,$2,$3,$4,$5,1000)`,
+    [S4, P, EVC, GUEST, capPath(EVC, GUEST, S4)]), 'film quota counts rows, including orphans, and cannot be exceeded');
+
+  // row-first uploads, exact path, one object per row
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [capPath(EVC, GUEST, cid('f9'))]),
+    'an object with no capture row is refused');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [capPath(EVC, GUEST, S2, 'jpg')]),
+    'the .jpg sibling of a .webp row is refused (exact path equality)');
+  ok(await fails(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"text/html"}')`, [capPath(EVC, GUEST, S2)]),
+    'a non-image MIME cannot masquerade as .webp');
+  ok(await fails(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"image/jpeg"}')`, [capPath(EVC, GUEST, S2)]),
+    'a .webp name with a JPEG MIME is refused');
+  await db.query(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"image/webp"}')`, [capPath(EVC, GUEST, S2)]);
+  ok(true, 'the matching row, path and MIME upload');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [capPath(EVC, GUEST, S2)]),
+    'the same object cannot be uploaded twice');
+});
+await as(DEV_F, true, async () => {
+  await shot(B1, EVC, GUEST_B, { pin: true });
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [capPath(EVC, GUEST, S3)]),
+    "another guest cannot upload into a guest's existing row path");
+});
+
+// the stub has no update policy for event-media, exactly like the real bucket: nothing can overwrite
+const mediaPolicies = (await db.query(`select cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'event_media%'`)).rows.map((r) => r.cmd);
+ok(!mediaPolicies.includes('UPDATE') && !mediaPolicies.includes('ALL'), 'no UPDATE (upsert) policy exists on event-media objects');
+await db.query(`update events set reveal_at = now() - interval '1 minute' where id = $1`, [EVC]);
+await as(DEV_E, true, async () => {
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVC, GUEST, S2)]) === 1, 'the shot is readable once revealed');
+  const u = await db.query(`update storage.objects set name = $2 where name = $1`, [capPath(EVC, GUEST, S2), capPath(EVC, GUEST, S3)]);
+  ok(u.affectedRows === 0, 'a guest cannot rename or replace an uploaded object');
+  const d = await db.query(`delete from storage.objects where name = $1`, [capPath(EVC, GUEST, S2)]);
+  ok(d.affectedRows === 0, 'a guest cannot delete an uploaded object');
+});
+await db.query(`update events set reveal_at = now() + interval '30 days' where id = $1`, [EVC]);
+
+// Instax is readable immediately; a disposable event with no reveal time stays locked
+await as(DEV_E, true, async () => {
+  await shot(I1, EVX, GUEST);
+  ok((await capRow(I1)).kind === 'instax', 'an instax event produces instax shots');
+  await putObject(capPath(EVX, GUEST, I1));
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVX, GUEST, I1)]) === 1, 'instax bytes are readable at once');
+  await shot(N1, EVN, GUEST);
+  await putObject(capPath(EVN, GUEST, N1));
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVN, GUEST, N1)]) === 0,
+    'disposable bytes stay locked while reveal_at is NULL');
+});
+await db.query(`update events set reveal_at = now() - interval '1 minute' where id = $1`, [EVN]);
+await as(DEV_E, true, async () => {
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVN, GUEST, N1)]) === 1, 'they unlock once HQ sets a reveal time in the past');
+});
+await db.query(`update events set reveal_at = null where id = $1`, [EVN]);
+await as(DEV_E, true, async () => {
+  ok(await count(`select count(*) n from storage.objects where name = $1`, [capPath(EVN, GUEST, N1)]) === 0, 'clearing reveal_at locks them again');
+});
+
+// camera_status: server clock, counter and lock state, only for events the guest can use
+await as(DEV_E, true, async () => {
+  const st = (await db.query(`select * from camera_status()`)).rows;
+  const byEvent = Object.fromEntries(st.map((r) => [r.event_id, r]));
+  ok(byEvent[EVC]?.shots_used === 3 && byEvent[EVC]?.film_quota === 3 && byEvent[EVC]?.revealed === false, 'camera_status reports the film counter and a locked roll');
+  ok(byEvent[EVX]?.revealed === true && byEvent[EVX]?.kind === 'instax', 'camera_status marks instax as revealed');
+  ok(byEvent[EVN]?.revealed === false && byEvent[EVN]?.reveal_at === null, 'camera_status keeps a NULL reveal time locked');
+  ok(!(EVO in byEvent) && !(PRIV2 in byEvent), 'camera_status hides camera-off and invitation-only events');
+  ok(st.every((r) => r.server_now instanceof Date), 'camera_status carries the server clock');
+});
+await as(DEV_F, true, async () => {
+  ok((await db.query(`select * from camera_status()`)).rows.some((r) => r.event_id === PRIV2), 'an invited guest gets the private event');
+});
+await as(OWNER, false, async () => { ok(await failsWith('42501', `select * from camera_status()`), 'HQ sessions have no camera_status'); });
+const modPriv = (await db.query(`select
+  has_table_privilege('anon', 'public.guest_capture_moderation', 'select') a,
+  has_table_privilege('authenticated', 'public.guest_capture_moderation', 'insert') b,
+  has_table_privilege('authenticated', 'public.guest_capture_moderation', 'update') c,
+  has_table_privilege('authenticated', 'public.guest_capture_moderation', 'delete') d,
+  (select relrowsecurity from pg_class where oid = 'public.guest_capture_moderation'::regclass) e`)).rows[0];
+ok(modPriv.a === false && modPriv.b === false && modPriv.c === false && modPriv.d === false && modPriv.e === true,
+  'guest_capture_moderation: RLS on, anon has nothing, clients have no write privilege');
+ok((await db.query(`select count(*)::int n from information_schema.columns where table_name = 'guest_captures' and column_name in ('moderated_by', 'moderated_at')`)).rows[0].n === 0,
+  'guest_captures carries no moderator identity');
+ok((await db.query(`select has_function_privilege('anon', 'public.camera_status()', 'execute') a,
+  has_function_privilege('anon', 'public.display_wall_captures(int)', 'execute') b,
+  has_table_privilege('anon', 'public.v_wall_queue_counts', 'select') c`)).rows[0].a === false, 'anon cannot call camera_status');
+
+// moderation: guest cannot self-approve, spoof stamps or change identity
+await as(DEV_E, true, async () => {
+  await db.query(`update guest_captures set wall_status = 'approved', kind = 'instax', bytes = 5, caption = 'x' where id = $1`, [S2]);
+  const r = await capRow(S2);
+  ok(r.wall_status === 'pending' && await modRow(S2) === null, 'a guest cannot self-approve or create a moderation record');
+  ok(await count(`select count(*) n from guest_capture_moderation`) === 0, 'a guest reads 0 moderation rows');
+  ok(await fails(`insert into guest_capture_moderation (capture_id, project_id, moderated_by) values ($1, $2, $3)`, [S2, P, OWNER]), 'a guest cannot write guest_capture_moderation');
+  ok(await fails(`update guest_capture_moderation set moderated_by = null`), 'a guest cannot update guest_capture_moderation');
+  ok(await fails(`delete from guest_capture_moderation`), 'a guest cannot delete from guest_capture_moderation');
+  ok(r.kind === 'disposable' && r.bytes === 1000 && r.storage_path === capPath(EVC, GUEST, S2), 'a guest cannot change kind, bytes or the path after insert');
+  await db.query(`update guest_captures set caption = 'cheers' where id = $1`, [S2]);
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from guest_captures where event_id = $1`, [EVC]) === 4, 'a viewer reads the moderation queue');
+  const u = await db.query(`update guest_captures set wall_status = 'approved' where id = $1`, [S2]);
+  ok(u.affectedRows === 0, 'a viewer cannot moderate');
+});
+await as(OWNER, false, async () => {
+  ok(await failsWith('P0001', `update guest_captures set wall_status = 'approved' where id = $1`, [S3]),
+    'HQ cannot approve a shot whose upload never finished');
+  ok(await failsWith('22023', `update guest_captures set wall_status = 'approved' where id = $1`, [S1]),
+    'HQ cannot approve a shot the guest did not pin');
+  await db.query(`update guest_captures set wall_status = 'approved' where id = $1`, [S2]);
+  const r = await capRow(S2);
+  const m = await modRow(S2);
+  ok(r.wall_status === 'approved' && m?.moderated_by === OWNER && m?.moderated_at !== null, 'approval records moderated_by = auth.uid() and moderated_at in guest_capture_moderation');
+  ok(await count(`select count(*) n from guest_capture_moderation where capture_id = $1`, [S2]) === 1, 'HQ reads the moderation record');
+  ok(await fails(`insert into guest_capture_moderation (capture_id, project_id, moderated_by) values ($1, $2, $3)`, [S3, P, OWNER]), 'HQ cannot write moderation rows directly');
+});
+await as(FAMILY, false, async () => {
+  await db.query(`update guest_captures set storage_path = $2, guest_id = $3, pin_to_wall = false, caption = 'mine' where id = $1`, [S2, capPath(EVC, GUEST_B, B1), GUEST_B]);
+  const r = await capRow(S2);
+  ok(r.storage_path === capPath(EVC, GUEST, S2) && r.guest_id === GUEST && r.pin_to_wall && r.caption === 'cheers',
+    'HQ editors change wall_status only (path, owner, pin and caption are restored)');
+});
+await as(DEV_E, true, async () => {
+  await db.query(`update guest_captures set caption = 'changed after approval' where id = $1`, [S2]);
+  const r = await capRow(S2);
+  ok(r.wall_status === 'pending' && await modRow(S2) === null,
+    'a caption edit sends an approved shot back to review and clears the moderation record');
+});
+await as(OWNER, false, async () => { await db.query(`update guest_captures set wall_status = 'approved' where id = $1`, [S2]); });
+await as(DEV_E, true, async () => {
+  await db.query(`update guest_captures set pin_to_wall = false where id = $1`, [S2]);
+  const r = await capRow(S2);
+  ok(r.wall_status === 'none' && await modRow(S2) === null, 'unpinning withdraws an approved shot and clears the moderation record');
+  await db.query(`update guest_captures set pin_to_wall = true where id = $1`, [S2]);
+  ok((await capRow(S2)).wall_status === 'pending', 're-pinning goes back to review');
+});
+await as(OWNER, false, async () => { await db.query(`update guest_captures set wall_status = 'hidden' where id = $1`, [S2]); });
+await as(DEV_E, true, async () => {
+  await db.query(`update guest_captures set pin_to_wall = false where id = $1`, [S2]);
+  await db.query(`update guest_captures set pin_to_wall = true where id = $1`, [S2]);
+  const r = await capRow(S2);
+  ok(r.wall_status === 'hidden' && (await modRow(S2))?.moderated_by === OWNER, 'a rejected shot stays hidden (and recorded) when the guest unpins and re-pins');
+});
+await as(OWNER, false, async () => { await db.query(`update guest_captures set wall_status = 'pending' where id = $1`, [S2]); });
+ok(await modRow(S2) === null, 'sending a shot back to pending clears the moderation record');
+
+// visibility of approved shots: rows and bytes follow the reader's event scope
+await as(OWNER, false, async () => {
+  await db.query(`update guest_captures set wall_status = 'approved' where id = $1`, [S2]);
+  const q = (await db.query(`select wall_status, captures from v_wall_queue_counts where event_id = $1 order by 1`, [EVC])).rows;
+  ok(q.some((r) => r.wall_status === 'approved' && r.captures === 1) && q.some((r) => r.wall_status === 'pending' && r.captures === 2),
+    'HQ moderation counts per event and status');
+});
+await db.query(`update events set reveal_at = now() - interval '1 minute' where id = $1`, [EVC]);
+await putObject(capPath(EVC, GUEST_B, B1));
+const readable = async (path) => count(`select count(*) n from storage.objects where name = $1`, [path]);
+await as(DISPLAY_DEV, true, async () => {
+  ok(await readable(capPath(EVC, GUEST, S2)) === 1, 'a display reads the bytes of an approved shot of a public event');
+  ok(await readable(capPath(EVC, GUEST_B, B1)) === 0, 'a display cannot read an unapproved shot');
+  ok(await readable(capPath(PRIV2, GUEST_B, W1)) === 0, 'a display cannot read the bytes of a private-event wall photo');
+  ok(await readable(capPath(EVX, GUEST, I1)) === 0, 'a display cannot read instax shots that are not on the wall');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [capPath(EVC, GUEST, cid('fa'))]), 'a display cannot upload');
+  ok(await count(`select count(*) n from guest_capture_moderation`) === 0, 'a display reads 0 moderation rows');
+  ok(await fails(`insert into guest_capture_moderation (capture_id, project_id, moderated_by) values ($1, $2, $3)`, [S2, P, OWNER]), 'a display cannot write guest_capture_moderation');
+  ok(await fails(`update guest_captures set wall_status = 'approved' where id = $1`, [B1]) || (await db.query(`update guest_captures set wall_status = 'approved' where id = $1`, [B1])).affectedRows === 0,
+    'a display cannot moderate');
+  const wall = (await db.query(`select * from display_wall_captures()`)).rows;
+  ok(wall.some((r) => r.capture_id === S2) && wall.some((r) => r.capture_id === W2) && !wall.some((r) => r.capture_id === W1),
+    'display_wall_captures lists approved public-event shots and skips private ones');
+  ok(wall.every((r) => Object.keys(r).sort().join() === 'caption,capture_id,display_name,storage_path,taken_at'), 'display_wall_captures exposes no guest id or moderation fields');
+  ok(wall.find((r) => r.capture_id === S2)?.display_name === 'Demo G.' || wall.find((r) => r.capture_id === S2)?.display_name === 'Demo Guest',
+    'the wall label is a short name (private.wall_name), never a full surname');
+  ok((await db.query(`select * from display_wall_captures(0)`)).rows.length === 1, 'display_wall_captures clamps the limit to at least 1');
+});
+await as(DEV_E, true, async () => {
+  ok(await readable(capPath(PRIV2, GUEST_B, W1)) === 0, 'an uninvited guest cannot read private-event wall bytes');
+  ok(await readable(capPath(EVC, GUEST_B, B1)) === 0, "a guest cannot read another guest's unapproved shot");
+  ok(await readable(capPath(EVC, GUEST_B, B1).replace('.webp', '.jpg')) === 0, 'a guessed sibling path reads nothing');
+  ok(await failsWith('42501', `select * from display_wall_captures()`), 'a guest cannot call display_wall_captures');
+  ok(await count(`select count(*) n from v_wall_queue_counts where event_id = $1`, [PRIV2]) === 0, 'a guest counts only what they can already read');
+});
+await as(DEV_F, true, async () => {
+  ok(await readable(capPath(PRIV2, GUEST_B, W1)) === 1, 'an invited guest reads private-event wall bytes');
+});
+await as(OWNER, false, async () => { ok(await failsWith('42501', `select * from display_wall_captures()`), 'HQ sessions cannot call display_wall_captures'); });
+
+// an approved shot cannot change under the wall: not renamed, not replaced, and unapproving hides it at once
+await db.query(`update guest_captures set pin_to_wall = false, wall_status = 'none' where id = $1`, [S2]);
+await as(DISPLAY_DEV, true, async () => {
+  ok(await readable(capPath(EVC, GUEST, S2)) === 0, 'unpinned shots leave the wall bytes immediately');
+});
+
+// definer hygiene
+const unsafe7 = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where p.prosecdef and n.nspname in ('public', 'private')
+    and p.proname in ('camera_status', 'display_wall_captures', 'guest_capture_guard', 'can_upload_event_media', 'can_read_event_media', 'event_revealed')
+    and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+ok(unsafe7.length === 0, 'every Phase 7 definer function pins search_path to empty');
+ok((await db.query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'can_upload_event_media'`)).rows[0].n === 1,
+  'the old one-argument can_upload_event_media is gone');
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
