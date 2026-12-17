@@ -120,3 +120,66 @@ export async function fetchWallGames(projectId: string): Promise<WallGame[]> {
       : error;
   }
 }
+
+export interface WallPhoto {
+  id: string;
+  url: string;
+  caption: string | null;
+  /** Wall-safe label from the database, e.g. "Priya S.". */
+  name: string;
+  takenAt: string;
+}
+
+/** Short-lived links: an unpinned photo stops being reachable within minutes. */
+const PHOTO_SIGNED_SECONDS = 300;
+/** A link is reused until this close to its end, so the wall doesn't reload every picture on each poll. */
+const REUSE_MARGIN_MS = 90_000;
+const signedCache = new Map<string, { url: string; expiresAt: number }>();
+
+/**
+ * Approved, pinned photos of public events (the database picks them and labels them), each
+ * with a short-lived signed link minted by the wall's own session. A photo whose file isn't
+ * in storage is skipped. Never returns guest ids.
+ */
+export async function fetchWallPhotos(): Promise<WallPhoto[]> {
+  const supabase = getSupabase('tv');
+  const { data, error } = await supabase.rpc('display_wall_captures', { p_limit: 30 });
+  if (error) throw toError(error);
+  const now = Date.now();
+  const stale = data.filter((row) => {
+    const cached = signedCache.get(row.storage_path);
+    return !cached || cached.expiresAt - REUSE_MARGIN_MS <= now;
+  });
+  if (stale.length > 0) {
+    const signed = await supabase.storage.from('event-media').createSignedUrls(
+      stale.map((row) => row.storage_path),
+      PHOTO_SIGNED_SECONDS,
+    );
+    if (signed.error) throw signed.error;
+    for (const item of signed.data) {
+      if (item.path && item.signedUrl && !item.error) {
+        signedCache.set(item.path, { url: item.signedUrl, expiresAt: now + PHOTO_SIGNED_SECONDS * 1000 });
+      } else if (item.path) {
+        signedCache.delete(item.path);
+      }
+    }
+  }
+  const live = new Set(data.map((row) => row.storage_path));
+  for (const path of signedCache.keys()) if (!live.has(path)) signedCache.delete(path);
+  return data.flatMap((row) => {
+    const cached = signedCache.get(row.storage_path);
+    return cached ? [{ id: row.capture_id, url: cached.url, caption: row.caption, name: row.display_name, takenAt: row.taken_at }] : [];
+  });
+}
+
+/** Realtime only tells the wall to look again; RLS hides unapprovals, so the 30 s poll covers those. */
+export function subscribeToWallPhotos(projectId: string, onChange: () => void): () => void {
+  const supabase = getSupabase('tv');
+  const channel = supabase
+    .channel(`tv-photos-${projectId}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'guest_captures', filter: `project_id=eq.${projectId}` }, onChange)
+    .subscribe();
+  return () => {
+    void supabase.removeChannel(channel);
+  };
+}

@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 6 (games on top of the Phase 5/5b guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 7 (disposable camera and Instax on top of Phase 6 games, the guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -44,7 +44,7 @@ All URLs are built through `apps/web/src/app/paths.ts`. Never hand-write paths.
 | `/hq/vendors` | org staff (clients see linked vendors) | Org-wide vendor directory |
 | `/hq/vendors/:vendorId` | same | Vendor detail: contacts, portfolio, Maps link, internal price history |
 | `/hq/intake?shared=1\|error` | org staff | WhatsApp intake queue; landing page for shared payloads |
-| `/hq/p/:projectId/:section` | project member | `overview vendors quotes intake payments budget tasks decisions guests rsvp events announcements games photos gifts settings` |
+| `/hq/p/:projectId/:section` | project member | `overview vendors quotes intake payments budget tasks decisions guests rsvp events announcements games wall photos gifts settings` (`wall` = live-wall moderation, Phase 7; `photos` = pro photo review, Phase 9) |
 | `/hq/p/:projectId/quotes/:quoteId` | project member (edit: internal) | Quote editor; the internal cost panel renders only for org staff |
 | `/hq/p/:projectId/quotes/compare?q=a,b` | project member | Side-by-side quote comparison (up to 6) |
 | `/share-target` (POST) | — (SW) | Android share → IndexedDB `share-inbox` → 303 `/hq/intake?shared=1` |
@@ -96,7 +96,7 @@ RLS decides *which rows* a guest may write. `BEFORE` triggers decide *which colu
 
 | Trigger | Guarantees |
 |---|---|
-| `guest_capture_guard` | film quota (advisory-locked count), wall moderation forced to `pending` |
+| `guest_capture_guard` | (020) camera must be on; `kind` derived from `events.camera_kind`; path must be `{project}/{event}/guest/{guest}/{capture id}.webp\|jpg`; declared `bytes` ≤ 1.5 MB (required for guests); film quota (advisory-locked count, orphans included); wall status forced to `pending`/`none`, a caption edit sends an approved shot back to review, `hidden` is sticky for guests; identity and image facts immutable after insert; HQ editors change `wall_status` only; moderation metadata goes to `guest_capture_moderation` via an AFTER trigger; approval needs a pinned shot with an uploaded object |
 | `guest_wish_guard` | wall moderation forced to `pending` |
 | `guest_rsvp_guard` | only `attending`/`declined`; plus-ones capped at the guest's allowance; `responded_by`/`responded_at` server-set |
 | `guest_travel_guard` | `travel_status`, `hq_hotel`, `hq_room` are HQ-only |
@@ -135,9 +135,9 @@ Supabase rate-limits anonymous sign-ins **per IP**, and a whole reception hall c
 | Quotes | quotations, quotation_items, quotation_terms (inclusion/exclusion/term), payment_schedules, 🔒quotation_costs, 🔒quotation_item_costs, `v_quote_margins` |
 | Intake | whatsapp_intake_queue (raw evidence + `extracted` jsonb + approval trail) |
 | Money/ops | payments, 🔒vendor_payouts, budget_categories, budget_lines, `v_budget_lines`, `v_payment_schedule_progress`, tasks, task_assignees, decisions, audit_log |
-| Guests | venues, events (`film_quota`, `reveal_at`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, guest_travel (009), menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
+| Guests | venues, events (`film_quota`, `reveal_at`, `camera_kind`), households, guests (`is_minor`), guest_invites, guest_sessions, event_invitations, rsvps, guest_travel (009), menus, menu_items, announcements, push_subscriptions, `v_catering_headcount` |
 | Games/TV | games, game_questions, 🔒game_answer_keys, game_responses, display_keys, display_sessions |
-| Camera | guest_captures |
+| Camera | guest_captures, guest_capture_moderation (HQ read only; written by the capture trigger) |
 | Photos | luts, camera_ingest_credentials, photos (`UNIQUE(project_id, sha256_hash)`), photo_faces (`vector(512)`, HNSW cosine), biometric_consents, guest_face_enrollments |
 | Gifts | gift_experiences (`pledged_amount` trigger-maintained), gift_pledges, guest_wishes |
 
@@ -160,6 +160,8 @@ Child tables carry `project_id` and use **composite foreign keys** `(parent_id, 
 | `game_question_results(game)` | HQ, guest, TV | definer; per option: votes, `is_correct`, plus `total_answers`. Opened questions only. Trivia votes and `is_correct` stay `null` for guests and displays until the question closes, and for non-internal HQ roles until it closes too; poll votes are live |
 | `game_leaderboard(game, limit)` | HQ, guest, TV | definer; trivia only, **closed questions only**; `(rank, display_name, points, is_me)` with names like `Priya S.` and no guest ids; limit clamped to 1–20; a guest outside the top N also gets their own row |
 | `my_game_answers(game)` | guest | definer; the caller's own answers; correctness and points are `null` until that question closes |
+| `camera_status()` | guest | definer; per camera-on event the guest can see: `kind`, `film_quota`, `shots_used`, `reveal_at`, `revealed`, `server_now` (the countdown uses the server clock) |
+| `display_wall_captures(limit)` | TV wall | definer; approved pinned shots of public events with `private.wall_name()` labels, no guest ids; limit 1–50 |
 | `display_wall_stats()` | TV wall | definer; attending counts for public events only |
 | `get_default_project()` | HQ user | |
 | `match_my_photos(solo_only, threshold, limit)` | guest | |
@@ -231,7 +233,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–019 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–021 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -277,6 +279,14 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - **Wall scope (019).** Closes TV RLS gap (2): venues and approved wall `guest_captures` are now readable only through events the reader can see.
   - **Known gaps (Phase 6).** (1) `venues.notes` is still readable by anyone who can read the venue, guests and displays included; column privileges can't tell them apart from HQ, so keep venue notes guest-safe. (2) pgTAP `011_games.test.sql` (49 assertions) has not run: no Docker on this machine. (3) Browser checks ran against a mocked Supabase (HQ at 1280×800, guest at 360 px, TV at 1920×1080: zero console errors, no horizontal overflow). The owner then ran HQ → guest phone on production (2026-12-18); the TV wall has not been watched on a real screen yet. (4) The two-guest-same-name case is not disambiguated on the leaderboard (`Priya S.` twice). (5) Hunt and bingo are deferred past Phase 7.
 - 2026-12-18, update prompt (fix `e197e9f`). The "A new version is ready" Reload button never worked, because of a Phase 1 bug: `sw.ts` activated a waiting service worker only for the bare string `'SKIP_WAITING'`, while workbox-window (behind `registerSW`) posts `{ type: 'SKIP_WAITING' }`. The new worker stayed waiting, so Reload did nothing and the page kept the old build until every tab was closed. It surfaced when the owner opened an invite link after the Phase 6 deploy. `src/shared/sw-messages.ts` (`isSkipWaitingMessage`, unit-tested) now accepts both forms. The message goes to the *waiting* worker, so a stuck device recovers once the fixed build is the waiting one; until then, closing every tab and window of the site lets the waiting worker take over. Lesson: the earlier mocked-browser gates never exercised a real service-worker update, so any change to the PWA lifecycle needs a manual two-build test (deploy A, open, deploy B, tap Reload). The invite link was never at fault: do not reissue it for this, because reissuing signs out every bound device.
+- 2026-12-18, Phase 7 (disposable camera, Instax, live wall; 020, 021, applied to production the same day):
+  - **Holes closed.** The Phase 0 camera backend let a guest insert `kind = 'instax'` (skipping the reveal lock), point a row at another guest's path, upload objects with no row (bypassing the film counter), and keep editing a shot after approval; the storage wall branch still exposed private-event approved bytes after 019 scoped the rows. See the 020 header.
+  - **Decisions.** `events.camera_kind` (null = camera off, default `disposable`) drives `kind`. Uploads are row-first, so objects are capped by the quota. `event-media` stays at 25 MB and WebP/JPEG (pro photos share the bucket); the 1.5 MB cap is the guest's *declared* `bytes`, so the worst case is quota × 25 MB per guest. Safari cannot encode WebP from a canvas (verify on a real iPhone), so the client checks the encoded `blob.type` and falls back to JPEG, and the path allows `.jpg`. HQ moderation lives at `/hq/p/:id/wall`; `photos` stays Phase 9. A NULL `reveal_at` now means locked, not revealed. Hunt photo proofs and bingo moved to Phase 7b.
+  - **Moderation identity.** `moderated_by`/`moderated_at` are not on `guest_captures` (guests and the TV read those rows). An AFTER trigger on `guest_captures` writes `guest_capture_moderation` (HQ project members read it, no client write privilege) and deletes the record when a guest's caption edit or unpin sends a shot back, or HQ restores it to pending.
+  - **Retries never spend a frame.** The client makes the capture id, saves the shot in IndexedDB, then sends the row and the file. A retry first checks whether the row exists and skips the insert: re-inserting would fail on the last frame, because the quota trigger counts the existing row against itself before the unique violation is reached.
+  - **Privacy.** The client redraws every picture onto a canvas and re-encodes it, so EXIF and GPS never leave the phone (browser-checked with a GPS-tagged JPEG). Guests get 15-minute signed links for their own shots; the TV gets 5-minute links, reused until 90 s before they end and dropped as soon as a photo leaves the wall's list. A photo with no object in storage is skipped on the wall and shown as "Upload incomplete" in HQ, and the database refuses to approve it.
+  - **Known gaps (Phase 7).** (1) HQ can approve before `reveal_at`, and approved wall bytes ignore the lock by design; HQ gets a warning for disposable rolls. (2) pgTAP `012_camera_wall.test.sql` has not run (no Docker), and PGlite cannot model bucket MIME/size limits or the real `storage.objects.metadata`: run `scripts/check-storage-mime.mjs` against production (needs a guest invite token). (3) Browser checks used a mocked Supabase and Chromium's fake camera; real phones, especially iPhone Safari (JPEG fallback, `capture` input) and the Android WebView, are unchecked. (4) Signed links already handed to the TV stay valid until they expire (up to 5 minutes after an unpin). (5) The pending-shot queue holds the picture in the guest's IndexedDB until it is sent; a shot whose row was refused for good (roll finished, camera off) is discarded with a message. (6) A guest who clears site data with an unsent shot loses it, and its frame stays spent.
+- 2026-12-18, Phase 7 note: HQ client-role members (client_admin, family, viewer) can read `guest_capture_moderation`, so they see which planner decided a shot. Guests and displays can't.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - The vault status RPC lands as a later migration in its phase (`approve_intake`, `game_leaderboard` and the WhatsApp formatter have shipped).
 

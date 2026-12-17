@@ -76,14 +76,19 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] HQ builder and live controls at `/hq/p/:id/games` (trivia/poll, open/close with `o`/`c`, live result bars, leaderboard; answer keys for internal staff only)
 - [x] Guest play at `/invite/:token/games` (waiting → answering → saved → revealed, live poll bars, leaderboard) plus a "game is live" card on Home
 - [x] TV wall: an open question takes over; reveal and standings join the rotation; read-only, first name + initial only
-- [ ] Deferred: scavenger hunt and bingo (need Phase 7 guest uploads)
+- [ ] Deferred: scavenger hunt and bingo (need Phase 7 guest uploads; now Phase 7b)
 - **Gate:** vitest 358/358 ✔ · test:db ✔ (446 checks incl. guests never read `game_answer_keys`, the TV can't write, private-event games hidden from displays and uninvited guests) · typecheck ✔ · build ✔ · browser check with mocked Supabase ✔ (HQ 1280×800, guest 360 px, TV 1920×1080; zero console errors, no horizontal overflow) · pgTAP ⏳ (no Docker; `011_games.test.sql`, 49 assertions, written, not run) · manual check on production ✔ (owner, 2026-12-18: built a game and question in HQ, went live, opened and closed it, answered from a guest phone and saw the reveal; a TV display link was created) · TV wall watched on a real screen ⏳.
 
-## Phase 7: Disposable camera + Instax
-- [ ] `getUserMedia` camera, client WebP compression (`OffscreenCanvas`, ≤ 1600px, q≈0.8), upload to `event-media/{p}/{e}/guest/{guest}/{id}.webp`, film counter, quota UX
-- [ ] Reveal lock UX (developing until `reveal_at`); Instax canvas frame + 3-second developing animation; "Pin to Live Wall" toggle
-- [ ] HQ wall moderation queue
-- **Gate:** standard + quota trigger cases; image bytes unreadable before reveal (already in test:db).
+## Phase 7: Disposable camera + Instax ✅ (hosted Storage check and real-device checks pending)
+- [x] Migrations `020_camera_guard.sql`, `021_wall_display.sql` (applied to production 2026-12-18; types regenerated): `events.camera_kind`, server-derived `kind`, row-first uploads with exact path equality and no overwrite, reveal lock (NULL `reveal_at` = locked), event-scoped wall bytes, `camera_status()`, `display_wall_captures()`, `v_wall_queue_counts`, and moderation metadata in the HQ-only `guest_capture_moderation` table
+- [x] Guest `/invite/:token/camera`: getUserMedia camera (camera-app fallback), re-encode ≤ 1600 px (WebP, JPEG when `blob.type` isn't WebP) which drops EXIF/GPS, film counter on the server clock, developing countdown and locked tiles, Instax frame + 3 s develop animation + "Save the print", "Share on the live wall" toggle, and a pending-shot queue in IndexedDB whose retries reuse the same capture id (no extra frame)
+- [x] HQ `/hq/p/:id/wall`: waiting / on the wall / hidden tabs with counts, event filter, approve / reject / unpin / restore (A, R, U keys), pre-reveal approval warning, "Upload incomplete" rows (approve disabled), read-only for viewers; `events` form controls for camera kind, frames per guest and reveal time
+- [x] TV: approved photos join the rotation (Instax frame, `First L.` label, 5-minute signed links, 30 s poll)
+- **Gate:** vitest 398/398 ✔ · test:db ✔ (incl. spoofing, quota, reveal, moderation, TV/uninvited scope, moderation-table isolation) · typecheck ✔ · build ✔ · `npm run verify` ✔ · browser check with mocked Supabase ✔ (guest 360 px, HQ owner and viewer at 1280×800, TV at 1920×1080: zero console errors, no horizontal overflow; a GPS-EXIF JPEG leaves with no EXIF) · pgTAP ⏳ (no Docker; `012_camera_wall.test.sql`, 36 assertions, written, not run) · **hosted Storage MIME check ⏳** (`INVITE_TOKEN=… node scripts/check-storage-mime.mjs`) · real phone camera (iPhone Safari JPEG fallback) ⏳ · TV watched on a real screen ⏳.
+
+## Phase 7b: Scavenger hunt photo proofs and bingo (deferred from Phase 6)
+- [ ] Reuse the Phase 7 camera and path rules for `game_responses.proof_path`; lift the hunt/bingo rejection in `game_response_guard`; HQ review of proofs
+- **Gate:** standard + a guest cannot point `proof_path` at another guest's object.
 
 ## Phase 8: Media worker ingest
 - [ ] `ftp_server.py` (TLS_FTPHandler, credential authorizer with argon2, per-credential jail, passive range), CLI `worker.cli create-credential`

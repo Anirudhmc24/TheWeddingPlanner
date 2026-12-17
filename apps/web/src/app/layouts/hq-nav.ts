@@ -34,6 +34,7 @@ export const HQ_MORE_NAV: readonly HqNavItem[] = [
   section('events', 'Events'),
   section('announcements', 'Announcements'),
   section('games', 'Games'),
+  section('wall', 'Live wall'),
   section('settings', 'Settings', 's'),
 ];
 

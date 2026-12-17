@@ -17,6 +17,7 @@ export const HQ_SECTIONS = [
   'events',
   'announcements',
   'games',
+  'wall',
   'photos',
   'gifts',
   'settings',

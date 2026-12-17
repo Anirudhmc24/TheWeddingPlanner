@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSlides, currentAndNext, slideAt } from './rotation';
+import { buildSlides, currentAndNext, MAX_PHOTO_SLIDES, slideAt } from './rotation';
 
 const mehendi = { id: 'm', starts_at: '2027-04-28T10:30:00Z', ends_at: '2027-04-28T16:30:00Z' };
 const reception = { id: 'r', starts_at: '2027-04-29T13:30:00Z', ends_at: null };
@@ -48,5 +48,22 @@ describe('slideAt', () => {
   it('wraps around', () => {
     expect(slideAt(['a', 'b', 'c'], 4)).toBe('b');
     expect(slideAt([], 3)).toBeNull();
+  });
+});
+
+describe('photo slides', () => {
+  const photo = (n: number) => ({ id: `p${n}`, url: `https://x/${n}`, caption: null, name: 'Priya S.' });
+  const now = new Date('2027-04-01T00:00:00Z');
+  it('adds approved photos after the counts and before games', () => {
+    const slides = buildSlides(events, new Map([['m', 12]]), now, [], [photo(1), photo(2)]);
+    expect(slides.map((s) => (s.kind === 'event' ? s.event.id : s.kind === 'photo' ? s.photo.id : s.kind))).toEqual(['welcome', 'm', 'r', 'counts', 'p1', 'p2']);
+  });
+  it('caps one pass of the rotation', () => {
+    const many = Array.from({ length: 25 }, (_, i) => photo(i));
+    const slides = buildSlides([], new Map(), now, [], many);
+    expect(slides.filter((s) => s.kind === 'photo')).toHaveLength(MAX_PHOTO_SLIDES);
+  });
+  it('leaves the rotation unchanged without photos', () => {
+    expect(buildSlides(events, new Map(), now, [], []).some((s) => s.kind === 'photo')).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { formatDateRange } from '@/lib/dates';
 import { takeoverSlide, type WallGame } from '@/features/games/lib/wall';
 import { subscribeToGames } from '@/features/games/rpc';
 import { useLiveData } from '@/features/games/useLiveData';
+import { InstaxFrame } from '@/features/camera/InstaxFrame';
 import { formatTime, formatTimeRange, groupByDay } from '@/features/invite/lib/schedule';
 import { GameBoardView, GameQuestionView, GameRevealView } from './GameSlides';
 import { buildSlides, slideAt, type Slide } from './lib/rotation';
@@ -11,7 +12,10 @@ import {
   DisplayInactiveError,
   fetchWallData,
   fetchWallGames,
+  fetchWallPhotos,
+  subscribeToWallPhotos,
   subscribeToWishes,
+  type WallPhoto,
   type WallData,
   type WallEventRow,
   type WallProject,
@@ -23,6 +27,7 @@ const POLL_MS = 30_000;
 /** Answers and results arrive within this long. Guests' answers reach the wall only through the database. */
 const GAME_POLL_MS = 5_000;
 const NO_GAMES: readonly WallGame[] = [];
+const NO_PHOTOS: readonly WallPhoto[] = [];
 const EMPTY: WallData = { events: [], totals: new Map(), wishes: [] };
 
 function useWallData(projectId: string, onInactive: () => void): WallData {
@@ -74,6 +79,20 @@ function useWallGames(projectId: string, onInactive: () => void): readonly WallG
   return live.data ?? NO_GAMES;
 }
 
+function useWallPhotos(projectId: string, onInactive: () => void): readonly WallPhoto[] {
+  const live = useLiveData(
+    () => fetchWallPhotos(),
+    (onChange) => subscribeToWallPhotos(projectId, onChange),
+    // Also how quickly an unpinned photo leaves the wall: RLS stops Realtime from announcing it.
+    POLL_MS,
+    [projectId],
+    (error) => {
+      if (error instanceof DisplayInactiveError) onInactive();
+    },
+  );
+  return live.data ?? NO_PHOTOS;
+}
+
 function useTick(ms: number): number {
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -86,11 +105,12 @@ function useTick(ms: number): number {
 export function TvWall({ project, onInactive }: { project: WallProject; onInactive: () => void }) {
   const { events, totals, wishes } = useWallData(project.id, onInactive);
   const games = useWallGames(project.id, onInactive);
+  const photos = useWallPhotos(project.id, onInactive);
   const step = useTick(SLIDE_MS);
   const now = new Date();
   // An open question takes over the whole wall until HQ closes it.
   const takeover = takeoverSlide(games, now.getTime());
-  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games), step) ?? { kind: 'welcome' as const };
+  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games, photos), step) ?? { kind: 'welcome' as const };
   const brand = parseBrandConfig(project.brand_config);
 
   return (
@@ -160,6 +180,13 @@ function SlideView({ slide, project }: { slide: Slide<WallEventRow>; project: Wa
         </>
       );
     }
+    case 'photo':
+      return (
+        <div className="mx-auto w-[26em] max-w-full">
+          <InstaxFrame src={slide.photo.url} caption={slide.photo.caption} alt={slide.photo.caption ?? `Photo by ${slide.photo.name}`} developing />
+          <p className="mt-6 text-3xl text-muted">{slide.photo.name}</p>
+        </div>
+      );
     case 'game_question':
       return <GameQuestionView game={slide.game} question={slide.question} result={slide.result} />;
     case 'game_reveal':

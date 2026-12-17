@@ -149,6 +149,9 @@ function EventForm({ event, venues, onDone, onCancel }: { event: EventRow | null
   const [description, setDescription] = useState(event?.description ?? '');
   const [isPublic, setIsPublic] = useState(event?.is_public ?? true);
   const [sort, setSort] = useState(String(event?.sort ?? 0));
+  const [cameraKind, setCameraKind] = useState<string>(event ? (event.camera_kind ?? 'off') : 'disposable');
+  const [filmQuota, setFilmQuota] = useState(String(event?.film_quota ?? 24));
+  const [revealAt, setRevealAt] = useState(() => isoToZonedInput(event?.reveal_at, tz));
   const { run, pending, error } = useAction();
 
   async function onSubmit(e: FormEvent) {
@@ -160,6 +163,9 @@ function EventForm({ event, venues, onDone, onCancel }: { event: EventRow | null
       if (!starts) throw new Error('Choose when the event starts.');
       if (ends && ends < starts) throw new Error('The event can’t end before it starts.');
       if (!Number.isInteger(Number(sort))) throw new Error('Order must be a whole number.');
+      const quota = Number(filmQuota);
+      if (!Number.isInteger(quota) || quota < 0 || quota > 500) throw new Error('Frames per guest must be a whole number from 0 to 500.');
+      const reveal = zonedInputToIso(revealAt, tz);
       await saveEvent(event?.id ?? null, {
         project_id: projectId,
         name: name.trim(),
@@ -171,6 +177,9 @@ function EventForm({ event, venues, onDone, onCancel }: { event: EventRow | null
         description: description.trim() || null,
         is_public: isPublic,
         sort: Number(sort),
+        camera_kind: cameraKind === 'disposable' || cameraKind === 'instax' ? cameraKind : null,
+        film_quota: quota,
+        reveal_at: reveal,
       });
       return true;
     });
@@ -197,6 +206,20 @@ function EventForm({ event, venues, onDone, onCancel }: { event: EventRow | null
           Visible to all guests
         </label>
       </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Field label="Guest camera">
+          <select className={hqInput} value={cameraKind} onChange={(e) => setCameraKind(e.target.value)}>
+            <option value="disposable">Disposable (develops at the reveal)</option>
+            <option value="instax">Instax (prints at once)</option>
+            <option value="off">Off</option>
+          </select>
+        </Field>
+        <Field label="Frames per guest"><input className={hqInput} inputMode="numeric" value={filmQuota} onChange={(e) => setFilmQuota(e.target.value)} /></Field>
+        <Field label="Reveal time (disposable)"><input type="datetime-local" className={hqInput} value={revealAt} onChange={(e) => setRevealAt(e.target.value)} /></Field>
+      </div>
+      {cameraKind === 'disposable' && !revealAt ? (
+        <p className="text-warn">With no reveal time, guests can’t see their disposable photos until you set one.</p>
+      ) : null}
       <Field label="Description (guests see this)"><textarea className={hqInput} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <ErrorLine message={error} />
       <div className="flex items-center gap-2">
