@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 5 (guest portal and TV wall on top of the Phase 2–4 HQ). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 6 (games on top of the Phase 5/5b guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -101,7 +101,7 @@ RLS decides *which rows* a guest may write. `BEFORE` triggers decide *which colu
 | `guest_rsvp_guard` | only `attending`/`declined`; plus-ones capped at the guest's allowance; `responded_by`/`responded_at` server-set |
 | `guest_travel_guard` | `travel_status`, `hq_hotel`, `hq_room` are HQ-only |
 | `gift_pledge_guard` | status forced to `pledged`; reconciliation fields are HQ-only |
-| `game_response_guard` | scoring computed server-side from `game_answer_keys` (never readable by guests); rejects closed questions |
+| `game_response_guard` | scoring computed server-side from `game_answer_keys` (never readable by guests). Rejects: a question that isn't open (not opened, closed, game not live), a question that doesn't belong to the row's game and project, hunt and bingo (not playable yet), and any answer that isn't exactly `{"option": <integer in range>}` (strings, fractions, negatives, extra keys, non-objects → `22023`). `is_correct`, `points_awarded`, `proof_path` and `created_at` are always server-set; polls never score |
 | `biometric_consent_guard` | explicit grant only; guardian fields required for minors; server-set timestamps and expiry |
 
 ### 4.5 Storage (both buckets private)
@@ -155,6 +155,11 @@ Child tables carry `project_id` and use **composite foreign keys** `(parent_id, 
 | `issue_display_key(project, label)` | internal staff | |
 | `my_household()` | guest | definer; names, age group and plus-one allowance only (guests can't select `guests`) |
 | `display_project()` | TV wall | definer; wall-safe project columns |
+| `open_game_question(question)` | HQ editor | **invoker** (RLS gates the writes; 42501 otherwise). Needs a live game; closes any other open question; stamps `opens_at`/`closes_at` from the database clock and sets `games.current_question_id` |
+| `close_game_question(question)` | HQ editor | invoker; stamps `closes_at` |
+| `game_question_results(game)` | HQ, guest, TV | definer; per option: votes, `is_correct`, plus `total_answers`. Opened questions only. Trivia votes and `is_correct` stay `null` for guests and displays until the question closes, and for non-internal HQ roles until it closes too; poll votes are live |
+| `game_leaderboard(game, limit)` | HQ, guest, TV | definer; trivia only, **closed questions only**; `(rank, display_name, points, is_me)` with names like `Priya S.` and no guest ids; limit clamped to 1–20; a guest outside the top N also gets their own row |
+| `my_game_answers(game)` | guest | definer; the caller's own answers; correctness and points are `null` until that question closes |
 | `display_wall_stats()` | TV wall | definer; attending counts for public events only |
 | `get_default_project()` | HQ user | |
 | `match_my_photos(solo_only, threshold, limit)` | guest | |
@@ -226,7 +231,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–012 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–019 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -251,7 +256,7 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - **2026-12-16, Phase 5.** Scope: announcements, push and the WhatsApp formatter moved to Phase 5b; the UPI card, basic wishes and the TV wall were pulled forward. `008` drops `guest_read` on `guests` and `households` (both exposed contact details or HQ notes) in favour of `my_household()`, and scopes guest reads of `menu_items` to events the guest can see. `guest_travel` has no internal-notes column on purpose: the household can read its whole row. The wall gets RSVP counts from a definer RPC and polls every 30 s, because RLS hides `rsvps` from displays and Realtime doesn't announce a wish that becomes unreadable.
 - **Known gaps (Phase 5).** (1) pgTAP `006_guest_portal.test.sql` has not run (no Docker). (2) Browser checks ran against mocked Supabase only. (3) A display session can still read invitation-only events and their menus, plus `projects.upi_id`, through PostgREST; the wall UI doesn't show them, but RLS doesn't stop a holder of the display link. (4) `venues.notes` is readable by guests and displays. (5) The UPI URI parameters were not checked against the NPCI linking spec or tried in a real UPI app.
 - **2026-12-16, TV RLS.** `011_tv_rls_tighten.sql` closes Phase 5 gap (3): displays read only `is_public` events and their menus, and lose their `projects` row entirely (column privileges can't separate displays from guests or HQ, which share the `authenticated` role). The wall header comes from `display_project()`; guests keep the row for `upi_id`.
-- **Known gaps (TV RLS).** (1) pgTAP `007_tv_rls_tighten.test.sql` has not run (no Docker). (2) `venues`, published `announcements`, non-draft `games` and approved wall `guest_captures` are still project-wide for displays, including rows tied to invitation-only events.
+- **Known gaps (TV RLS).** (1) pgTAP `007_tv_rls_tighten.test.sql` has not run (no Docker). (2) `venues`, published `announcements`, non-draft `games` and approved wall `guest_captures` are still project-wide for displays, including rows tied to invitation-only events. *(Closed since: announcements by 014, games by 017, venues and wall captures by 019; `venues.notes` stays readable, see Phase 6.)*
 - **2026-12-16, UPI constraint.** The `projects.upi_id` check from 001 used `{2,256}`, above Postgres' 255 regex repetition limit, so every non-null write failed. `012_fix_upi_id_constraint.sql` recreates it with `{2,255}`. pgTAP `008_upi_id_constraint.test.sql` has not run (no Docker).
 - **2026-12-16, Phase 5 manual gate.** The owner verified the invite flow, the RSVP headcount and the TV wall by hand, closing Phase 5 gap (2) for those paths. Still open: gap (5), the UPI card in a real UPI app, and the pgTAP runs.
 - **2026-12-16, private grants.** 001's blanket `grant execute on all functions in schema private to authenticated` covered `private.grant_bootstrap_owner(uuid)`, a definer function with no auth check, so any session that could call it (including anonymous ones) could become org owner. `013_revoke_bootstrap_owner.sql` revokes it. New definer functions in `private` must revoke from `public, anon` and, unless a policy or invoker function needs them, from `authenticated` too. pgTAP `009_revoke_bootstrap_owner.test.sql` has not run (no Docker).
@@ -264,8 +269,15 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - Unverified: pgTAP 010 not run (no Docker); no run against hosted Realtime, the Edge runtime (incl. `npm:web-push`), a push service or an iPhone home-screen install. 014-016 were applied to production on 2026-12-16 and `database.ts` regenerated from it.
   - A browser push subscription is bound to the VAPID public key it was created with, and the push service answers 410 when the server signs with another. The key in `VITE_VAPID_PUBLIC_KEY` and the `VAPID_PUBLIC_KEY` secret must be the same; compare them by SHA-256, since `supabase secrets list` shows digests. The invite page replaces a subscription whose key differs, and `push-send` logs the push service's status (never endpoints or keys).
   - Deploy order matters: 014 before the announcements UI goes live, otherwise the old project-wide read policy shows private-event announcements to every guest and the TV.
+- 2026-12-18, Phase 6 (games: trivia and live polls; 017–019):
+  - **Scope.** Trivia and poll are playable. `scavenger_hunt` and `bingo` stay in the schema but the builder only offers trivia and poll and `game_response_guard` rejects the other kinds; they wait for Phase 7 guest uploads. HQ builder, guest play and the TV takeover/reveal/standings are built.
+  - **Visibility (017).** Guests and displays read a game only when it is non-draft and global or tied to an event they can see; displays also need `show_on_wall`. A question is readable only after it has been opened, so nobody can look ahead. Guests lost direct SELECT on `game_responses` (they could read their own `is_correct` while a question was still open); they read `my_game_answers()` instead. Displays have no policy on responses at all.
+  - **Play and RPCs (018).** The guard, live controls and read RPCs are in the §4.4 and §5 tables. `games.current_question_id` is now a composite FK, so it always points at a question of the same game. The leaderboard counts closed questions only, so it can't leak who is right while a question is open. `game_answer_keys` stays INTERNAL: family and client admins can build questions, the planner sets the answers, and the UI loader is inert for other roles (unit-tested).
+  - **TV names.** The wall and the guest leaderboard show **first name + last initial** (`Priya S.`), top 10, with no ids; a one-word name stays as is (`Priya`). The wall gets results by polling every 5 s while it runs (displays can't read responses), with Realtime on `games`/`game_questions` as a refetch signal. An open question takes over the whole wall; the answer reveal (10 min) and standings (ended games for 2 h) join the rotation.
+  - **Wall scope (019).** Closes TV RLS gap (2): venues and approved wall `guest_captures` are now readable only through events the reader can see.
+  - **Known gaps (Phase 6).** (1) `venues.notes` is still readable by anyone who can read the venue, guests and displays included; column privileges can't tell them apart from HQ, so keep venue notes guest-safe. (2) pgTAP `011_games.test.sql` (49 assertions) has not run: no Docker on this machine. (3) Browser checks ran against a mocked Supabase only (HQ at 1280×800, guest at 360 px, TV at 1920×1080: zero console errors, no horizontal overflow); no run against hosted Realtime. (4) The two-guest-same-name case is not disambiguated on the leaderboard (`Priya S.` twice). (5) Hunt and bingo are deferred past Phase 7.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
-- `approve_intake`, `game_leaderboard`, the vault status RPC and the WhatsApp formatter land as later migrations or code in their phases.
+- The vault status RPC lands as a later migration in its phase (`approve_intake`, `game_leaderboard` and the WhatsApp formatter have shipped).
 
 ## 13. Android APK packaging (Capacitor) — planned, "Phase 13"
 

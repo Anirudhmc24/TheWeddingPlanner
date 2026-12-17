@@ -1,3 +1,5 @@
+import type { WallGame } from '@/features/games/lib/wall';
+import { fetchGameBundle } from '@/features/games/rpc';
 import { getSupabase } from '@/lib/supabase';
 import type { Database } from '@/types/database';
 
@@ -103,4 +105,18 @@ export function subscribeToWishes(projectId: string, onChange: () => void): () =
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+
+/**
+ * Games the wall may show, with results and standings. The display can't read responses:
+ * it gets counts and wall-safe names ("Priya S.") from definer RPCs only.
+ */
+export async function fetchWallGames(projectId: string): Promise<WallGame[]> {
+  try {
+    return await fetchGameBundle('tv', projectId);
+  } catch (error) {
+    throw typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+      ? toError({ message: error.message, ...('code' in error && typeof error.code === 'string' ? { code: error.code } : {}) })
+      : error;
+  }
 }

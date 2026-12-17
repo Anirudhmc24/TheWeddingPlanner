@@ -839,5 +839,265 @@ const anon5b = (await db.query(`select
   has_function_privilege('authenticated', 'public.push_recipients(uuid)', 'execute') h`)).rows[0];
 ok(Object.values(anon5b).every((v) => v === false), 'anon has no Phase 5b privileges, and authenticated cannot read push recipients');
 
+// --- Phase 6: games (017-019) -----------------------------------------------------------
+const DEV_E = '10000000-0000-4000-8000-000000000031';   // guest GUEST (not invited to PRIV)
+const DEV_F = '10000000-0000-4000-8000-000000000032';   // guest GUEST_B (invited to PRIV)
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true)`, [DEV_E, DEV_F]);
+const tokenE = await as(OWNER, false, async () => (await db.query(`select issue_invite_token($1) t`, [GUEST])).rows[0].t);
+await as(DEV_E, true, async () => { await db.query(`select * from claim_invite($1)`, [tokenE]); });
+await as(DEV_F, true, async () => { await db.query(`select * from claim_invite('local-demo-token-b-0000000000')`); });
+
+const G_PUB = '00000000-0000-4000-8000-000000000b01';
+const G_PRIV = '00000000-0000-4000-8000-000000000b02';
+const G_DRAFT = '00000000-0000-4000-8000-000000000b03';
+const G_POLL = '00000000-0000-4000-8000-000000000b04';
+const G_HIDDEN = '00000000-0000-4000-8000-000000000b05';
+const Q1 = '00000000-0000-4000-8000-000000000c01';   // G_PUB, key 2, 10 pts
+const Q2 = '00000000-0000-4000-8000-000000000c02';   // G_PUB, key 0, never opened
+const QP = '00000000-0000-4000-8000-000000000c03';   // G_PRIV
+const QD = '00000000-0000-4000-8000-000000000c04';   // G_DRAFT
+const QL = '00000000-0000-4000-8000-000000000c05';   // G_POLL
+const QL2 = '00000000-0000-4000-8000-000000000c06';  // G_POLL, closed before anyone answers
+const QH = '00000000-0000-4000-8000-000000000c07';   // G_HIDDEN
+const OPTS = JSON.stringify(['A', 'B', 'C', 'D']);
+
+await as(OWNER, false, async () => {
+  await db.query(`insert into games (id, project_id, event_id, kind, title, status, show_on_wall) values
+    ($1, $6, $7, 'trivia', 'Mehendi trivia', 'live', true),
+    ($2, $6, $8, 'trivia', 'Family trivia', 'live', true),
+    ($3, $6, null, 'trivia', 'Draft trivia', 'draft', true),
+    ($4, $6, null, 'poll', 'Favourite song', 'live', true),
+    ($5, $6, null, 'trivia', 'Not for the wall', 'live', false)`, [G_PUB, G_PRIV, G_DRAFT, G_POLL, G_HIDDEN, P, EV, PRIV]);
+  await db.query(`insert into game_questions (id, project_id, game_id, prompt, options, points, sort) values
+    ($1, $8, $2, 'Q1', $9, 10, 1), ($3, $8, $2, 'Q2', $9, 5, 2),
+    ($4, $8, $10, 'QP', $9, 10, 1), ($5, $8, $11, 'QD', $9, 10, 1),
+    ($6, $8, $12, 'QL', $13, 0, 1), ($7, $8, $12, 'QL2', $13, 0, 2),
+    ($14, $8, $15, 'QH', $9, 10, 1)`,
+    [Q1, G_PUB, Q2, QP, QD, QL, QL2, P, OPTS, G_PRIV, G_DRAFT, G_POLL, JSON.stringify(['x', 'y', 'z']), QH, G_HIDDEN]);
+  await db.query(`insert into game_answer_keys (question_id, project_id, correct_option) values ($1, $5, 2), ($2, $5, 0), ($3, $5, 1), ($4, $5, 1)`,
+    [Q1, Q2, QP, QH, P]);
+  // the draft question is "opened" in the past so only the draft rule can hide it
+  await db.query(`update game_questions set opens_at = now() - interval '1 minute' where id = $1`, [QD]);
+});
+
+// HQ live controls: edit rights open/close; viewers, guests, displays and anonymous "owners" cannot
+await as(VIEWER, false, async () => {
+  ok(await failsWith('42501', `select open_game_question($1)`, [Q1]), 'viewer cannot open a question');
+});
+for (const [who, uid] of [['guest', DEV_E], ['display', DISPLAY_DEV], ['anonymous "owner"', ROGUE]]) {
+  await as(uid, true, async () => {
+    ok(await failsWith('42501', `select open_game_question($1)`, [Q1]), `${who} cannot open a question`);
+    ok(await failsWith('42501', `select close_game_question($1)`, [Q1]), `${who} cannot close a question`);
+  });
+}
+await as(FAMILY, false, async () => {
+  ok(await failsWith('22023', `select open_game_question($1)`, [QD]), 'a draft game cannot open a question');
+  ok(await count(`select count(*) n from game_answer_keys`) === 0, 'family reads 0 answer keys');
+  ok(await fails(`insert into game_answer_keys (question_id, project_id, correct_option) values ($1, $2, 1)`, [Q2, P]) , 'family cannot write an answer key');
+  await db.query(`select open_game_question($1)`, [Q1]);
+  await db.query(`select open_game_question($1)`, [QP]);
+  await db.query(`select open_game_question($1)`, [QL]);
+  await db.query(`select open_game_question($1)`, [QH]);
+  ok(await count(`select count(*) n from games where id = $1 and current_question_id = $2`, [G_PUB, Q1]) === 1, 'opening a question makes it the game current question');
+  ok(await fails(`update games set current_question_id = $1 where id = $2`, [QP, G_PUB]), 'a game cannot point at another game\'s question');
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from game_answer_keys`) === 0, 'viewer reads 0 answer keys');
+});
+
+// Guest A (GUEST, not invited to the private event)
+await as(DEV_E, true, async () => {
+  const seen = (await db.query(`select id from games order by id`)).rows.map((r) => r.id).join();
+  ok(seen === [G_PUB, G_POLL, G_HIDDEN].join(), 'guest sees live public and global games only (no draft, no private-event game)');
+  ok(await count(`select count(*) n from game_questions where game_id = $1`, [G_PUB]) === 1, 'guest sees only the opened question, not Q2');
+  ok(await count(`select count(*) n from game_questions where game_id in ($1, $2)`, [G_PRIV, G_DRAFT]) === 0, 'guest reads no questions of a private-event or draft game');
+  ok(await count(`select count(*) n from game_answer_keys`) === 0, 'guest reads 0 answer keys');
+  ok(await count(`select count(*) n from game_responses`) === 0, 'guest reads 0 game_responses directly');
+
+  const ans = (opt) => JSON.stringify({ option: opt });
+  ok(await failsWith('42501', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_PUB, Q1, GUEST_B, ans(2)]), "guest cannot answer as another guest");
+  ok(await failsWith('42501', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_PRIV, QP, GUEST, ans(1)]), 'an uninvited guest cannot answer a private-event game');
+  // the guard (a BEFORE trigger) runs ahead of the RLS check, so a draft game fails as 'not open'
+  ok(await failsWith('P0001', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_DRAFT, QD, GUEST, ans(1)]), 'guest cannot answer a draft game');
+  ok(await failsWith('P0001', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_PUB, Q2, GUEST, ans(0)]), 'guest cannot answer a question that was never opened');
+  ok(await failsWith('P0001', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_POLL, Q1, GUEST, ans(0)]), 'a question cannot be answered under a different game id');
+  ok(await failsWith('22023', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_PUB, Q1, GUEST, ans(9)]), 'an out-of-range option is rejected');
+  for (const [label, bad] of [['extra key', '{"option":1,"x":1}'], ['string option', '{"option":"1"}'], ['fractional', '{"option":1.5}'], ['negative', '{"option":-1}'], ['scalar', '2'], ['array', '[2]']]) {
+    ok(await failsWith('22023', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5::jsonb)`, [P, G_PUB, Q1, GUEST, bad]), `malformed answer is rejected (${label})`);
+  }
+  // tampering: guest-supplied correctness, points and proof are overwritten
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer, is_correct, points_awarded, proof_path)
+    values ($1, $2, $3, $4, $5, false, 999, 'x/y.webp')`, [P, G_PUB, Q1, GUEST, ans(2)]);
+  ok(true, 'guest answers the open question');
+  ok(await failsWith('23505', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_PUB, Q1, GUEST, ans(1)]), 'a guest cannot answer twice');
+  ok(await updatedRows(`update game_responses set answer = '{"option":0}'`) === 0, 'guest cannot change an answer');
+  ok(await updatedRows(`delete from game_responses`) === 0, 'guest cannot delete an answer');
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G_POLL, QL, GUEST, ans(1)]);
+
+  // while the question is open the answer key stays hidden
+  const mine = (await db.query(`select * from my_game_answers($1)`, [G_PUB])).rows;
+  ok(mine.length === 1 && mine[0].chosen_option === 2 && mine[0].is_correct === null && mine[0].points_awarded === null, 'my_game_answers hides correctness until the question closes');
+  const res = (await db.query(`select * from game_question_results($1)`, [G_PUB])).rows;
+  ok(res.length === 4 && res.every((r) => r.question_id === Q1 && r.votes === null && r.is_correct === null && Number(r.total_answers) === 1), 'open trivia results hide votes and the key from a guest');
+  const poll = (await db.query(`select * from game_question_results($1) order by option_index`, [G_POLL])).rows;
+  ok(poll.length === 3 && poll.every((r) => r.question_id === QL), 'poll results list only the opened question');
+  ok(Number(poll.find((r) => r.option_index === 1).votes) === 1, 'open poll results are live');
+  ok(await count(`select count(*) n from game_leaderboard($1)`, [G_PUB]) === 0, 'the leaderboard counts closed questions only');
+  ok(await failsWith('42501', `select * from game_question_results($1)`, [G_PRIV]), 'uninvited guest cannot read private-event results');
+  ok(await failsWith('42501', `select * from game_leaderboard($1)`, [G_PRIV]), 'uninvited guest cannot read a private-event leaderboard');
+  ok(await failsWith('42501', `select * from game_question_results($1)`, [G_DRAFT]), 'guest cannot read draft game results');
+});
+
+// Guest B (GUEST_B, invited to the private event)
+await as(DEV_F, true, async () => {
+  ok(await count(`select count(*) n from games where id = $1`, [G_PRIV]) === 1, 'an invited guest sees the private-event game');
+  ok(await count(`select count(*) n from game_questions where id = $1`, [QP]) === 1, 'an invited guest sees its opened question');
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":1}')`, [P, G_PRIV, QP, GUEST_B]);
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":1}')`, [P, G_PUB, Q1, GUEST_B]);
+  ok(true, 'an invited guest answers the private-event game and a public one');
+  ok(await count(`select count(*) n from my_game_answers($1)`, [G_PUB]) === 1, 'my_game_answers returns only the caller');
+});
+
+// Game state gates: paused, then closed
+await as(OWNER, false, async () => {
+  await db.query(`update games set status = 'paused' where id = $1`, [G_POLL]);
+  await db.query(`select close_game_question($1)`, [QL2]);   // never opened: no-op
+});
+await as(DEV_F, true, async () => {
+  ok(await failsWith('P0001', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":0}')`, [P, G_POLL, QL, GUEST_B]), 'a paused game takes no answers');
+});
+await as(OWNER, false, async () => {
+  await db.query(`update games set status = 'live' where id = $1`, [G_POLL]);
+  await db.query(`select close_game_question($1)`, [QL]);
+});
+await as(DEV_F, true, async () => {
+  ok(await failsWith('P0001', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":0}')`, [P, G_POLL, QL, GUEST_B]), 'a closed question takes no answers');
+});
+await as(OWNER, false, async () => {
+  const stored = (await db.query(`select is_correct, points_awarded, proof_path, answer from game_responses where guest_id = $1 and question_id = $2`, [GUEST, Q1])).rows[0];
+  ok(stored.is_correct === true && stored.points_awarded === 10 && stored.proof_path === null, 'server computed correctness and points, and dropped the guest proof_path');
+  ok(await count(`select count(*) n from game_responses where question_id = $1 and points_awarded <> 0 and is_correct is not true`, [Q1]) === 0, 'no row carries guest-supplied points');
+});
+
+// Display (TV wall)
+await as(DISPLAY_DEV, true, async () => {
+  const seen = (await db.query(`select id from games order by id`)).rows.map((r) => r.id).join();
+  ok(seen === [G_PUB, G_POLL].join(), 'display sees only wall games of public or global scope');
+  ok(await count(`select count(*) n from game_questions where game_id in ($1, $2, $3)`, [G_PRIV, G_DRAFT, G_HIDDEN]) === 0, 'display reads no questions of private-event, draft or non-wall games');
+  ok(await count(`select count(*) n from game_questions where game_id = $1`, [G_PUB]) === 1, 'display reads the opened question');
+  for (const tbl of ['game_answer_keys', 'game_responses']) {
+    ok(await count(`select count(*) n from ${tbl}`) === 0, `display reads 0 rows from ${tbl}`);
+  }
+  ok(await failsWith('42501', `select * from game_question_results($1)`, [G_PRIV]), 'display cannot read private-event results');
+  ok(await failsWith('42501', `select * from game_leaderboard($1)`, [G_PRIV]), 'display cannot read a private-event leaderboard');
+  ok(await failsWith('42501', `select * from game_question_results($1)`, [G_HIDDEN]), 'display cannot read results of a game hidden from the wall');
+  ok(await failsWith('42501', `select * from game_question_results($1)`, [G_DRAFT]), 'display cannot read draft results');
+  ok(await failsWith('42501', `select * from my_game_answers($1)`, [G_PUB]), 'display cannot call my_game_answers');
+  const poll = (await db.query(`select * from game_question_results($1)`, [G_POLL])).rows;
+  ok(poll.length === 3 && Number(poll.find((r) => r.option_index === 1).votes) === 1, 'display reads closed poll results');
+  ok((await db.query(`select * from game_question_results($1)`, [G_PUB])).rows.every((r) => r.votes === null && r.is_correct === null), 'display sees no trivia votes or key while the question is open');
+  ok(await fails(`insert into games (project_id, kind, title, status) values ($1, 'poll', 'x', 'live')`, [P]), 'display cannot create games');
+  ok(await updatedRows(`update games set status = 'ended'`) === 0, 'display cannot update games');
+  ok(await updatedRows(`update game_questions set closes_at = now()`) === 0, 'display cannot update questions');
+  ok(await fails(`insert into game_answer_keys (question_id, project_id, correct_option) values ($1, $2, 0)`, [Q2, P]), 'display cannot write answer keys');
+  ok(await fails(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":0}')`, [P, G_PUB, Q1, GUEST]), 'display cannot write game responses');
+  ok(await updatedRows(`delete from game_responses`) === 0, 'display cannot delete game responses');
+  ok(await failsWith('42501', `select open_game_question($1)`, [Q1]), 'display cannot open questions');
+});
+
+// Close Q1: correctness, counts and the leaderboard become visible
+await as(FAMILY, false, async () => { await db.query(`select close_game_question($1)`, [Q1]); });
+await as(DEV_E, true, async () => {
+  const mine = (await db.query(`select * from my_game_answers($1)`, [G_PUB])).rows[0];
+  ok(mine.is_correct === true && mine.points_awarded === 10, 'my_game_answers reveals correctness after close');
+  const res = (await db.query(`select * from game_question_results($1) order by option_index`, [G_PUB])).rows;
+  ok(res.length === 4 && Number(res[2].votes) === 1 && res[2].is_correct === true && res[1].is_correct === false && Number(res[1].votes) === 1, 'closed trivia shows the distribution and the correct option');
+  const lb = (await db.query(`select * from game_leaderboard($1)`, [G_PUB])).rows;
+  ok(lb.length === 2 && Number(lb[0].rank) === 1 && lb[0].display_name === 'Demo G.' && lb[0].is_me === true && Number(lb[0].points) === 10, 'leaderboard ranks the winner as "First L." with is_me');
+  ok(lb[1].display_name === 'Demo F.' && Number(lb[1].rank) === 2 && lb[1].is_me === false && Number(lb[1].points) === 0, 'other players show a wall name, no ids');
+  ok(Object.keys(lb[0]).sort().join() === 'display_name,is_me,points,rank', 'leaderboard exposes only rank, display_name, points and is_me');
+  ok(await count(`select count(*) n from game_leaderboard($1)`, [G_POLL]) === 0, 'a poll has no leaderboard');
+});
+await as(DEV_F, true, async () => {
+  const lb = (await db.query(`select * from game_leaderboard($1, 1)`, [G_PUB])).rows;
+  ok(lb.length === 2 && lb.filter((r) => r.is_me).length === 1 && lb.find((r) => r.is_me).display_name === 'Demo F.', 'a player outside the top N still sees their own row');
+  ok((await db.query(`select * from game_leaderboard($1, 1000)`, [G_PUB])).rows.length === 2, 'the leaderboard limit is clamped');
+});
+await as(DISPLAY_DEV, true, async () => {
+  const lb = (await db.query(`select * from game_leaderboard($1)`, [G_PUB])).rows;
+  ok(lb.length === 2 && lb.every((r) => r.is_me === false), 'display reads the leaderboard without an is_me row');
+  ok(!lb.some((r) => /Guest|Friend/.test(r.display_name)), 'display never sees a full surname');
+  const res = (await db.query(`select * from game_question_results($1) order by option_index`, [G_PUB])).rows;
+  ok(res[2].is_correct === true, 'display sees the correct option once the question closes');
+});
+
+// HQ viewers read results but never the key before close; internal staff see it
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from game_question_results($1) where is_correct is not null`, [G_HIDDEN]) === 0, 'a viewer does not see the key of an open question');
+});
+await as(OWNER, false, async () => {
+  ok(await count(`select count(*) n from game_question_results($1) where is_correct is true`, [G_HIDDEN]) === 1, 'internal staff see the key of an open question');
+  ok(await count(`select count(*) n from game_answer_keys`) === 4, 'internal staff read answer keys');
+});
+
+// Venue and wall-photo scope (019)
+const PRIV2 = '00000000-0000-4000-8000-000000000305';
+const VENUE2 = '00000000-0000-4000-8000-000000000202';
+await as(OWNER, false, async () => {
+  await db.query(`insert into venues (id, project_id, name, notes) values ($1, $2, 'Private Farmhouse', 'gate code 1234')`, [VENUE2, P]);
+  await db.query(`insert into events (id, project_id, venue_id, name, slug, starts_at, is_public) values ($1, $2, $3, 'Sangeet rehearsal', 'rehearsal', '2027-04-27 18:00+05:30', false)`, [PRIV2, P, VENUE2]);
+  await db.query(`insert into event_invitations (event_id, guest_id, project_id) values ($1, $2, $3)`, [PRIV2, GUEST_B, P]);
+  await db.query(`insert into guest_captures (project_id, event_id, guest_id, storage_path, pin_to_wall, wall_status) values
+    ($1, $2, $3, $4, true, 'approved'), ($1, $5, $3, $6, true, 'approved')`,
+    [P, PRIV2, GUEST_B, `${P}/${PRIV2}/guest/${GUEST_B}/a.webp`, EV, `${P}/${EV}/guest/${GUEST_B}/b.webp`]);
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await count(`select count(*) n from venues where id = $1`, [VENUE2]) === 0, 'display cannot read the venue of an invitation-only event');
+  ok(await count(`select count(*) n from venues`) === 1, 'display still reads the venue of public events');
+  ok(await count(`select count(*) n from guest_captures where event_id = $1`, [PRIV2]) === 0, 'display cannot read wall photos of an invitation-only event');
+  ok(await count(`select count(*) n from guest_captures where event_id = $1`, [EV]) === 1, 'display reads approved wall photos of public events');
+});
+await as(DEV_E, true, async () => {
+  ok(await count(`select count(*) n from venues where id = $1`, [VENUE2]) === 0, 'an uninvited guest cannot read the private venue');
+  ok(await count(`select count(*) n from guest_captures where event_id = $1`, [PRIV2]) === 0, 'an uninvited guest cannot read private-event wall photos');
+});
+await as(DEV_F, true, async () => {
+  ok(await count(`select count(*) n from venues where id = $1`, [VENUE2]) === 1, 'an invited guest reads the private venue');
+  ok(await count(`select count(*) n from guest_captures where event_id = $1 and pin_to_wall`, [PRIV2]) === 1, 'an invited guest reads private-event wall photos');
+});
+
+// family (an HQ editor, not internal) must not see the key of an open question either
+await as(FAMILY, false, async () => {
+  ok(await count(`select count(*) n from game_question_results($1) where is_correct is not null`, [G_HIDDEN]) === 0, 'family does not see the key of an open question');
+});
+
+// wall_name: single words stay single; the helper is not callable by clients
+const wn = async (name) => (await db.query(`select private.wall_name($1) n`, [name])).rows[0].n;
+ok(await wn('Priya') === 'Priya' && await wn('  Priya  ') === 'Priya', 'wall_name keeps a single-word name as is');
+ok(await wn('Priya Sharma') === 'Priya S.' && await wn('Priya  k  sharma') === 'Priya S.' && await wn('') === 'Guest' && await wn(null) === 'Guest', 'wall_name shortens the surname and defaults to Guest');
+
+// the games tables announce changes through Realtime (RLS still filters delivery)
+const published = (await db.query(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public'`)).rows.map((r) => r.tablename);
+ok(['games', 'game_questions', 'game_responses'].every((t) => published.includes(t)), 'games, game_questions and game_responses are in the supabase_realtime publication');
+
+// Privileges and definer hygiene
+const anon6 =(await db.query(`select
+  has_function_privilege('anon', 'public.open_game_question(uuid)', 'execute') a,
+  has_function_privilege('anon', 'public.close_game_question(uuid)', 'execute') b,
+  has_function_privilege('anon', 'public.game_question_results(uuid)', 'execute') c,
+  has_function_privilege('anon', 'public.game_leaderboard(uuid,int)', 'execute') d,
+  has_function_privilege('anon', 'public.my_game_answers(uuid)', 'execute') e,
+  has_function_privilege('anon', 'private.guest_can_see_game(uuid)', 'execute') f,
+  has_function_privilege('anon', 'private.display_can_see_game(uuid)', 'execute') g,
+  has_function_privilege('authenticated', 'private.wall_name(text)', 'execute') h,
+  has_table_privilege('anon', 'public.game_answer_keys', 'select') i,
+  has_table_privilege('anon', 'public.game_responses', 'select') j`)).rows[0];
+ok(Object.values(anon6).every((v) => v === false), 'anon has no Phase 6 privileges, and clients cannot call wall_name');
+const unsafeDefiners = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where p.prosecdef and n.nspname in ('public', 'private')
+    and p.proname in ('game_question_results', 'game_leaderboard', 'my_game_answers', 'guest_can_see_game', 'display_can_see_game', 'game_response_guard')
+    and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+ok(unsafeDefiners.length === 0, 'every Phase 6 definer function pins search_path to empty');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

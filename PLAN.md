@@ -71,11 +71,13 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Push deployed 2026-12-17: VAPID secrets, `push-send` (v4), `VITE_VAPID_PUBLIC_KEY` in Vercel
 - **Gate:** vitest 306/306 ✔ · test:db ✔ · typecheck ✔ · build ✔ · pgTAP ⏳ (no Docker; `010_announcements_links_push.test.sql` written, not run) · production checks by the owner ✔ (2026-12-17): announcement appears on a second device, private-event announcement hidden from an uninvited guest, WhatsApp messages, push received on Android with the app installed · push on an installed iPhone web app ⏳.
 
-## Phase 6: Games
-- [ ] Migration: `game_leaderboard(game_id)` definer RPC (first names + points only)
-- [ ] HQ game builder (trivia/poll/hunt/bingo), live controls (open/close question)
-- [ ] Guest play UI; add leaderboard, live poll results and pinned wall items to the TV wall built in Phase 5
-- **Gate:** standard + guests can never read `game_answer_keys`; the TV session can't write anything.
+## Phase 6: Games ✅ (trivia and live polls; hunt and bingo deferred past Phase 7)
+- [x] Migrations `017`–`019` (applied to production 2026-12-18; types regenerated): game/question/response visibility scoped to events the reader can see, hardened scoring guard, `open_game_question`/`close_game_question`, `game_question_results`, `game_leaderboard` (`Priya S.`, closed questions only, no ids), `my_game_answers`, venue and wall-photo scope
+- [x] HQ builder and live controls at `/hq/p/:id/games` (trivia/poll, open/close with `o`/`c`, live result bars, leaderboard; answer keys for internal staff only)
+- [x] Guest play at `/invite/:token/games` (waiting → answering → saved → revealed, live poll bars, leaderboard) plus a "game is live" card on Home
+- [x] TV wall: an open question takes over; reveal and standings join the rotation; read-only, first name + initial only
+- [ ] Deferred: scavenger hunt and bingo (need Phase 7 guest uploads)
+- **Gate:** vitest 358/358 ✔ · test:db ✔ (446 checks incl. guests never read `game_answer_keys`, the TV can't write, private-event games hidden from displays and uninvited guests) · typecheck ✔ · build ✔ · browser check with mocked Supabase ✔ (HQ 1280×800, guest 360 px, TV 1920×1080; zero console errors, no horizontal overflow) · pgTAP ⏳ (no Docker; `011_games.test.sql`, 49 assertions, written, not run) · manual check on a real event ⏳ (live Realtime, hosted).
 
 ## Phase 7: Disposable camera + Instax
 - [ ] `getUserMedia` camera, client WebP compression (`OffscreenCanvas`, ≤ 1600px, q≈0.8), upload to `event-media/{p}/{e}/guest/{guest}/{id}.webp`, film counter, quota UX

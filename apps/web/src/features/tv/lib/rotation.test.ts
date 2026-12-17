@@ -31,6 +31,14 @@ describe('buildSlides', () => {
     const slides = buildSlides(events, new Map([['m', 0]]), new Date('2027-04-01T00:00:00Z'));
     expect(slides.some((s) => s.kind === 'counts')).toBe(false);
   });
+  it('puts game standings after the counts', () => {
+    const game = {
+      id: 'g', title: 'T', kind: 'trivia' as const, status: 'live' as const, currentQuestionId: null, updatedAt: '2027-04-28T10:00:00Z',
+      questions: [], results: new Map(), leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false }],
+    };
+    const slides = buildSlides(events, new Map([['m', 12]]), new Date('2027-04-01T00:00:00Z'), [game]);
+    expect(slides.map((s) => (s.kind === 'event' ? s.event.id : s.kind))).toEqual(['welcome', 'm', 'r', 'counts', 'game_board']);
+  });
   it('is just the welcome card with no events', () => {
     expect(buildSlides([], new Map(), new Date())).toEqual([{ kind: 'welcome' }]);
   });

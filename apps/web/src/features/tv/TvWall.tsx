@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 import { monogramFor, parseBrandConfig } from '@/lib/brand';
 import { formatDateRange } from '@/lib/dates';
+import { takeoverSlide, type WallGame } from '@/features/games/lib/wall';
+import { subscribeToGames } from '@/features/games/rpc';
+import { useLiveData } from '@/features/games/useLiveData';
 import { formatTime, formatTimeRange, groupByDay } from '@/features/invite/lib/schedule';
+import { GameBoardView, GameQuestionView, GameRevealView } from './GameSlides';
 import { buildSlides, slideAt, type Slide } from './lib/rotation';
 import {
   DisplayInactiveError,
   fetchWallData,
+  fetchWallGames,
   subscribeToWishes,
   type WallData,
   type WallEventRow,
@@ -15,6 +20,9 @@ import {
 const SLIDE_MS = 12_000;
 /** Also how quickly a wish that HQ hides leaves the wall: RLS stops Realtime from announcing it. */
 const POLL_MS = 30_000;
+/** Answers and results arrive within this long. Guests' answers reach the wall only through the database. */
+const GAME_POLL_MS = 5_000;
+const NO_GAMES: readonly WallGame[] = [];
 const EMPTY: WallData = { events: [], totals: new Map(), wishes: [] };
 
 function useWallData(projectId: string, onInactive: () => void): WallData {
@@ -52,6 +60,20 @@ function useWallData(projectId: string, onInactive: () => void): WallData {
   return data;
 }
 
+function useWallGames(projectId: string, onInactive: () => void): readonly WallGame[] {
+  const live = useLiveData(
+    () => fetchWallGames(projectId),
+    (onChange) => subscribeToGames('tv', projectId, onChange),
+    GAME_POLL_MS,
+    [projectId],
+    // A dropped connection keeps the last picture on screen; only a revoked key blanks the wall.
+    (error) => {
+      if (error instanceof DisplayInactiveError) onInactive();
+    },
+  );
+  return live.data ?? NO_GAMES;
+}
+
 function useTick(ms: number): number {
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -63,9 +85,12 @@ function useTick(ms: number): number {
 
 export function TvWall({ project, onInactive }: { project: WallProject; onInactive: () => void }) {
   const { events, totals, wishes } = useWallData(project.id, onInactive);
+  const games = useWallGames(project.id, onInactive);
   const step = useTick(SLIDE_MS);
   const now = new Date();
-  const slide = slideAt(buildSlides(events, totals, now), step) ?? { kind: 'welcome' as const };
+  // An open question takes over the whole wall until HQ closes it.
+  const takeover = takeoverSlide(games, now.getTime());
+  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games), step) ?? { kind: 'welcome' as const };
   const brand = parseBrandConfig(project.brand_config);
 
   return (
@@ -79,7 +104,7 @@ export function TvWall({ project, onInactive }: { project: WallProject; onInacti
           aria-live="off"
           className="flex min-h-0 items-center justify-center overflow-hidden rounded-card border border-line bg-panel p-12"
         >
-          <div key={step} className="wall-slide w-full text-center">
+          <div key={takeover ? `game-${takeover.question.id}` : step} className="wall-slide w-full text-center">
             <SlideView slide={slide} project={project} />
           </div>
         </section>
@@ -135,6 +160,12 @@ function SlideView({ slide, project }: { slide: Slide<WallEventRow>; project: Wa
         </>
       );
     }
+    case 'game_question':
+      return <GameQuestionView game={slide.game} question={slide.question} result={slide.result} />;
+    case 'game_reveal':
+      return <GameRevealView game={slide.game} question={slide.question} result={slide.result} />;
+    case 'game_board':
+      return <GameBoardView game={slide.game} rows={slide.rows} final={slide.final} />;
     case 'counts':
       return (
         <>

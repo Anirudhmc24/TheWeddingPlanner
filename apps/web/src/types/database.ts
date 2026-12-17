@@ -826,10 +826,10 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "games_current_question_fk"
-            columns: ["current_question_id"]
+            columns: ["current_question_id", "id"]
             isOneToOne: false
             referencedRelation: "game_questions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "game_id"]
           },
           {
             foreignKeyName: "games_event_id_project_id_fkey"
@@ -3180,6 +3180,7 @@ export type Database = {
           project_slug: string
         }[]
       }
+      close_game_question: { Args: { p_question: string }; Returns: undefined }
       delete_push_subscription: {
         Args: { p_endpoint: string }
         Returns: undefined
@@ -3208,6 +3209,25 @@ export type Database = {
         Args: { p_quotation: string }
         Returns: string
       }
+      game_leaderboard: {
+        Args: { p_game: string; p_limit?: number }
+        Returns: {
+          display_name: string
+          is_me: boolean
+          points: number
+          rank: number
+        }[]
+      }
+      game_question_results: {
+        Args: { p_game: string }
+        Returns: {
+          is_correct: boolean
+          option_index: number
+          question_id: string
+          total_answers: number
+          votes: number
+        }[]
+      }
       get_default_project: { Args: Record<PropertyKey, never>; Returns: string }
       issue_display_key: {
         Args: { p_label: string; p_project_id: string }
@@ -3225,6 +3245,15 @@ export type Database = {
           taken_at: string
         }[]
       }
+      my_game_answers: {
+        Args: { p_game: string }
+        Returns: {
+          chosen_option: number
+          is_correct: boolean
+          points_awarded: number
+          question_id: string
+        }[]
+      }
       my_household: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3234,6 +3263,7 @@ export type Database = {
           plus_ones_allowed: number
         }[]
       }
+      open_game_question: { Args: { p_question: string }; Returns: undefined }
       purge_expired_biometrics: {
         Args: Record<PropertyKey, never>
         Returns: Json

@@ -6,6 +6,7 @@ import { AnnouncementFeed } from './LiveAnnouncements';
 import { PushCard } from './PushCard';
 import { choiceFromStatus } from './lib/rsvp';
 import { formatTimeRange, groupByDay } from './lib/schedule';
+import { hasLiveGame } from './games-queries';
 import { fetchMyRsvps, fetchSchedule } from './queries';
 import { Card, Status } from './ui/kit';
 import { guestButton } from './ui/styles';
@@ -20,12 +21,18 @@ const LINKS: ReadonlyArray<{ section: InviteSection; label: string; detail: stri
 export function HomePage() {
   const { token, project, brand } = useInvite();
   const { data, error, loading, reload } = useAsync(
-    () => Promise.all([fetchSchedule(project.id), fetchMyRsvps(project.id)]),
+    () =>
+      Promise.all([
+        fetchSchedule(project.id),
+        fetchMyRsvps(project.id),
+        // A nudge only: if it fails the page loads without it.
+        hasLiveGame(project.id).catch(() => false),
+      ]),
     [project.id],
   );
 
   if (!data) return <Status error={error} loading={loading} onRetry={reload} />;
-  const [events, rsvps] = data;
+  const [events, rsvps, gameLive] = data;
   const now = Date.now();
   const upcoming = events.filter((e) => Date.parse(e.ends_at ?? e.starts_at) > now);
   const next = groupByDay(upcoming, project.timezone)[0];
@@ -42,6 +49,17 @@ export function HomePage() {
       </div>
 
       <AnnouncementFeed />
+
+      {gameLive ? (
+        <Card>
+          <p className="text-muted">Happening now</p>
+          <h3 className="mt-1 font-display text-2xl leading-snug">A game is live</h3>
+          <p className="mt-1 text-muted">Join in from your phone.</p>
+          <Link to={paths.invite(token, 'games')} className={`${guestButton} mt-3`}>
+            Play along
+          </Link>
+        </Card>
+      ) : null}
 
       {next && nextEvent ? (
         <Card>
