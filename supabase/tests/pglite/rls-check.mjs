@@ -1367,5 +1367,378 @@ ok(unsafe7.length === 0, 'every Phase 7 definer function pins search_path to emp
 ok((await db.query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'can_upload_event_media'`)).rows[0].n === 1,
   'the old one-argument can_upload_event_media is gone');
 
+// =============================================================================
+// Phase 7b: scavenger hunt and photo-bingo proofs (022, 023, 024)
+// =============================================================================
+const uid7 = (pre, n) => `${pre}0000000-0000-4000-8000-0000000000${n}`;
+const H_PUB = uid7('5', '01'), H_PRIV = uid7('5', '02'), H_NOWALL = uid7('5', '03'), H_DRAFT = uid7('5', '04');
+const H_PAUSED = uid7('5', '05'), H_NOEVT = uid7('5', '06'), B_PUB = uid7('5', '07');
+const HQ_A = uid7('6', '01'), HQ_B = uid7('6', '02'), HP = uid7('6', '03'), HN = uid7('6', '04');
+const HD = uid7('6', '05'), HPA = uid7('6', '06'), HE = uid7('6', '07');
+const BQ = Array.from({ length: 9 }, (_, i) => uid7('6', String(11 + i)));     // squares 0..8
+const rpath = (ev, guest, rid, n = 1, ext = 'webp') => `${P}/${ev}/proof/${guest}/${rid}-${n}.${ext}`;
+const rsp = (n) => uid7('7', n);
+const sup = async (sql, params = []) => {
+  const who = (await db.query(`select current_user u`)).rows[0].u;
+  await db.exec(`reset role`);
+  try { return (await db.query(sql, params)).rows; } finally { if (who !== 'postgres') await db.exec(`set role ${who}`); }
+};
+const respRow = async (id) => (await sup(`select * from game_responses where id = $1`, [id]))[0];
+const PROOF_SQL = `insert into game_responses (id, project_id, game_id, question_id, guest_id, answer, proof_path, proof_bytes,
+    proof_status, points_awarded, featured, review_note, share_on_wall)
+  values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, $13)`;
+const proofParams = (id, game, q, guest, path, o = {}) =>
+  [id, P, game, q, guest, o.answer ?? '{}', path, o.bytes === undefined ? 1000 : o.bytes, o.status ?? null, o.points ?? 0, o.featured ?? false, o.note ?? null, o.share ?? false];
+const sendProofRow = (id, game, q, guest, path, o) => db.query(PROOF_SQL, proofParams(id, game, q, guest, path, o));
+const proofFails = (code, id, game, q, guest, path, o) => failsWith(code, PROOF_SQL, proofParams(id, game, q, guest, path, o));
+const asGuest = (guest, fn) => as(guest === GUEST ? DEV_E : DEV_F, true, fn);
+// guest sends a proof row, the bytes land (as the storage owner), HQ then decides
+const landProof = async (guest, game, q, rid, ev, status, points = 0) => {
+  await asGuest(guest, () => sendProofRow(rid, game, q, guest, rpath(ev, guest, rid)));
+  await putObject(rpath(ev, guest, rid));
+  if (status) await as(OWNER, false, () => db.query(`update game_responses set proof_status = $2, points_awarded = $3 where id = $1`, [rid, status, points]));
+};
+
+await as(OWNER, false, async () => {
+  await db.query(`insert into games (id, project_id, event_id, kind, title, status, show_on_wall, config) values
+    ($1, $8, $9,   'scavenger_hunt', 'Mehendi hunt', 'live', true, '{}'),
+    ($2, $8, $10,  'scavenger_hunt', 'Family hunt', 'live', true, '{}'),
+    ($3, $8, $9,   'scavenger_hunt', 'Hidden hunt', 'live', false, '{}'),
+    ($4, $8, $9,   'scavenger_hunt', 'Draft hunt', 'draft', true, '{}'),
+    ($5, $8, $9,   'scavenger_hunt', 'Paused hunt', 'paused', true, '{}'),
+    ($6, $8, null, 'scavenger_hunt', 'No-event hunt', 'live', true, '{}'),
+    ($7, $8, $9,   'bingo', 'Mehendi bingo', 'live', true, '{"size": 3, "line_bonus": 5}')`,
+    [H_PUB, H_PRIV, H_NOWALL, H_DRAFT, H_PAUSED, H_NOEVT, B_PUB, P, EV, PRIV]);
+  await db.query(`insert into game_questions (id, project_id, game_id, prompt, points, sort) values
+    ($1, $9, $2, 'Find the henna cone', 10, 1), ($3, $9, $2, 'Selfie with the dhol', 20, 2),
+    ($4, $9, $5, 'Private prompt', 10, 1), ($6, $9, $7, 'Hidden prompt', 10, 1),
+    ($8, $9, $10, 'Draft prompt', 10, 1), ($11, $9, $12, 'Paused prompt', 10, 1), ($13, $9, $14, 'No-event prompt', 10, 1)`,
+    [HQ_A, H_PUB, HQ_B, HP, H_PRIV, HN, H_NOWALL, HD, P, H_DRAFT, HPA, H_PAUSED, HE, H_NOEVT]);
+  for (let i = 0; i < 9; i += 1) {
+    await db.query(`insert into game_questions (id, project_id, game_id, prompt, points, sort) values ($1, $2, $3, $4, 10, $5)`,
+      [BQ[i], P, B_PUB, `Square ${i + 1}`, i + 1]);
+  }
+});
+// the draft and paused games' prompts are "opened" so only the game status can stop a proof
+await db.query(`update game_questions set opens_at = now() - interval '1 minute' where id in ($1, $2)`, [HD, HPA]);
+
+// --- live controls: viewers, guests, displays and anonymous "owners" cannot open prompts ----------
+await as(VIEWER, false, async () => {
+  ok(await failsWith('42501', `select open_all_game_questions($1)`, [H_PUB]), 'a viewer cannot open all prompts');
+});
+for (const [who, uidx] of [['guest', DEV_E], ['display', DISPLAY_DEV], ['anonymous "owner"', ROGUE]]) {
+  await as(uidx, true, async () => {
+    ok(await failsWith('42501', `select open_all_game_questions($1)`, [H_PUB]), `${who} cannot open all prompts`);
+  });
+}
+await as(FAMILY, false, async () => {
+  ok(await failsWith('22023', `select open_all_game_questions($1)`, [G_PUB]), 'open_all_game_questions refuses a trivia game');
+  ok(await failsWith('22023', `select open_all_game_questions($1)`, [H_DRAFT]), 'open_all_game_questions refuses a game that is not live');
+  await db.query(`select open_game_question($1)`, [HQ_A]);
+  for (const q of [HP, HN, HE]) await db.query(`select open_game_question($1)`, [q]);
+});
+// HQ_B stays unopened until after the unopened-prompt check below
+
+// --- guest A: inserts ----------------------------------------------------------------------------
+const R1 = rsp('01'), R2 = rsp('02'), R3 = rsp('03');
+await as(DEV_E, true, async () => {
+  ok(await proofFails('42501', rsp('a1'), H_PUB, HQ_A, GUEST_B, rpath(EV, GUEST_B, rsp('a1'))), 'a guest cannot send a proof as another guest');
+  ok(await proofFails('42501', rsp('a2'), H_PRIV, HP, GUEST, rpath(PRIV, GUEST, rsp('a2'))), 'an uninvited guest cannot send a proof to a private-event hunt');
+  ok(await proofFails('P0001', rsp('a3'), H_DRAFT, HD, GUEST, rpath(EV, GUEST, rsp('a3'))), 'no proof for a draft game');
+  ok(await proofFails('P0001', rsp('a4'), H_PAUSED, HPA, GUEST, rpath(EV, GUEST, rsp('a4'))), 'no proof for a paused game');
+  ok(await proofFails('P0001', rsp('a5'), H_PUB, HQ_B, GUEST, rpath(EV, GUEST, rsp('a5'))), 'no proof for a prompt that was never opened');
+  ok(await proofFails('22023', rsp('a6'), H_NOEVT, HE, GUEST, rpath(EV, GUEST, rsp('a6'))), 'a hunt without an event takes no proofs');
+
+  const mk = (n) => rsp(n);
+  ok(await proofFails('22023', mk('b1'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST_B, mk('b1'))), "proof_path cannot point into another guest's folder");
+  ok(await proofFails('22023', mk('b2'), H_PUB, HQ_A, GUEST, rpath(EV2, GUEST, mk('b2'))), 'proof_path cannot name another event');
+  ok(await proofFails('22023', mk('b3'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('ff'))), "proof_path id must equal the response id");
+  ok(await proofFails('22023', mk('b4'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('b4'), 1, 'png')), 'only .webp and .jpg proof paths');
+  ok(await proofFails('22023', mk('b5'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('b5'), 2)), 'a first proof must be attempt 1');
+  ok(await proofFails('22023', mk('b6'), H_PUB, HQ_A, GUEST, `${rpath(EV, GUEST, mk('b6'))}.html`), 'a double extension is rejected');
+  ok(await proofFails('22023', mk('b7'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('b7')).replace('/proof/', '/guest/')), 'a camera-style path is not a proof path');
+  ok(await proofFails('22023', mk('b8'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('b8')), { bytes: null }), 'a proof must declare its size');
+  ok(await proofFails('22023', mk('b9'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('b9')), { bytes: 2000000 }), 'a proof above 1.5 MB is rejected');
+  ok(await proofFails('22023', mk('c1'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, mk('c1')), { answer: '{"option": 1}' }), 'a proof answer must be {}');
+
+  // self-scoring: supplied status, points, featured and note are overwritten
+  await sendProofRow(R1, H_PUB, HQ_A, GUEST, rpath(EV, GUEST, R1), { status: 'approved', points: 99, featured: true, note: 'great', share: false });
+  ok(await count(`select count(*) n from game_responses where proof_status is null`) === 0, 'a guest still reads no trivia or poll answers directly');
+  ok(await count(`select count(*) n from game_responses`) === 1, 'a guest reads only their own proof row');
+  ok(await proofFails('23505', rsp('c2'), H_PUB, HQ_A, GUEST, rpath(EV, GUEST, rsp('c2'))), 'one proof row per prompt per guest');
+  ok(await count(`select count(*) n from game_leaderboard($1)`, [H_PUB]) === 0, 'a pending proof earns no leaderboard points');
+});
+{
+  const r = await respRow(R1);
+  ok(r.proof_status === 'pending' && r.proof_attempt === 1 && r.points_awarded === 0 && r.featured === false && r.review_note === null && r.is_correct === null,
+    'a guest cannot insert an approved, scored, featured or annotated proof');
+  ok(JSON.stringify(r.answer) === '{}' && r.proof_bytes === 1000, 'the proof stores {} and its declared size');
+  ok((await sup(`select count(*)::int n from game_proof_moderation where response_id = $1`, [R1]))[0].n === 0, 'a pending proof has no moderation record');
+}
+await as(DEV_E, true, async () => {
+  // updates: the guest can share, nothing else
+  await db.query(`update game_responses set proof_status = 'approved', points_awarded = 99, featured = true, review_note = 'x', proof_bytes = 5, is_correct = true,
+      answer = '{"option": 1}', guest_id = $2 where id = $1`, [R1, GUEST_B]);
+  const r = await respRow(R1);
+  ok(r.proof_status === 'pending' && r.points_awarded === 0 && r.featured === false && r.review_note === null && r.proof_bytes === 1000
+    && r.guest_id === GUEST && JSON.stringify(r.answer) === '{}' && r.is_correct === null, 'a guest cannot self-approve, self-score, feature, resize or reassign a proof');
+  ok(await failsWith('P0001', `update game_responses set proof_path = $2, proof_bytes = 900 where id = $1`, [R1, rpath(EV, GUEST, R1, 2)]),
+    'a pending proof cannot be replaced');
+  ok(await updatedRows(`delete from game_responses where id = $1`, [R1]) === 0, 'a guest cannot delete a proof');
+
+  // storage: row-first, exact name, MIME agrees, one object per row
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST, rsp('d1'))]), 'a proof object with no row is refused');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST_B, R1)]), "a guest cannot upload into another guest's proof folder");
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST, R1, 1, 'jpg')]), 'the .jpg sibling of a .webp proof row is refused');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST, R1, 2)]), 'an attempt-2 object is refused while attempt 1 is current');
+  ok(await fails(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"text/html"}')`, [rpath(EV, GUEST, R1)]), 'text/html cannot masquerade as a .webp proof');
+  ok(await fails(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"image/jpeg"}')`, [rpath(EV, GUEST, R1)]), 'a .webp proof with a JPEG MIME is refused');
+  await db.query(`insert into storage.objects (bucket_id, name, metadata) values ('event-media', $1, '{"mimetype":"image/webp"}')`, [rpath(EV, GUEST, R1)]);
+  ok(true, 'the matching row, path and MIME upload');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST, R1)]), 'a proof object cannot be uploaded twice');
+  ok((await db.query(`update storage.objects set name = $2 where name = $1`, [rpath(EV, GUEST, R1), rpath(EV, GUEST, R2)])).affectedRows === 0, 'a guest cannot rename a proof object');
+  ok((await db.query(`delete from storage.objects where name = $1`, [rpath(EV, GUEST, R1)])).affectedRows === 0, 'a guest cannot delete a proof object');
+  ok(await readable(rpath(EV, GUEST, R1)) === 1, 'a guest reads their own proof bytes');
+  const mine = (await db.query(`select * from my_game_proofs($1)`, [H_PUB])).rows;
+  ok(mine.length === 1 && mine[0].response_id === R1 && mine[0].status === 'pending' && mine[0].uploaded === true && mine[0].points === null && mine[0].share_on_wall === false,
+    'my_game_proofs reports the status, upload and share flag, with no points while pending');
+  ok(await failsWith('42501', `select * from my_game_proofs($1)`, [H_PRIV]), 'an uninvited guest cannot read a private-event hunt');
+  ok(await count(`select count(*) n from games where id = $1`, [H_PRIV]) === 0, 'an uninvited guest cannot see the private-event hunt game');
+  ok(await count(`select count(*) n from game_questions where game_id = $1`, [H_PRIV]) === 0, 'an uninvited guest cannot see its prompts');
+  ok(await count(`select count(*) n from game_questions where game_id = $1`, [H_PUB]) === 1, 'guests see only opened hunt prompts');
+  ok((await db.query(`select * from game_question_results($1)`, [H_PUB])).rows.length === 0, 'game_question_results has nothing to say about a hunt');
+});
+
+// --- the review side ------------------------------------------------------------------------------
+await as(FAMILY, false, async () => {
+  ok(await proofFails('42501', rsp('e1'), H_PUB, HQ_A, GUEST_B, rpath(EV, GUEST_B, rsp('e1'))), 'an HQ editor cannot fabricate a guest proof');
+});
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from game_responses where id = $1`, [R1]) === 1, 'a viewer reads the proof queue');
+  ok(await updatedRows(`update game_responses set proof_status = 'approved', points_awarded = 10 where id = $1`, [R1]) === 0, 'a viewer cannot review');
+  ok(await count(`select count(*) n from game_proof_moderation`) === 0, 'no moderation rows exist before a decision');
+});
+// a proof whose upload never finished cannot be approved
+await as(DEV_E, true, async () => { await sendProofRow(R2, H_NOWALL, HN, GUEST, rpath(EV, GUEST, R2)); });
+await as(FAMILY, false, async () => {
+  ok(await failsWith('P0001', `update game_responses set proof_status = 'approved' where id = $1`, [R2]), 'HQ cannot approve a proof whose upload never finished');
+  ok(await failsWith('22023', `update game_responses set proof_status = 'approved', points_awarded = 99 where id = $1`, [R1]), 'points above the prompt value are refused');
+  ok(await failsWith('22023', `update game_responses set proof_status = 'approved', featured = true where id = $1`, [R1]), 'an unshared proof cannot be featured');
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await readable(rpath(EV, GUEST, R1)) === 0, 'a display cannot read an unapproved proof');
+});
+await as(FAMILY, false, async () => {
+  await db.query(`update game_responses set proof_status = 'approved', points_awarded = 0, review_note = '  Lovely  ' where id = $1`, [R1]);
+  const r = await respRow(R1);
+  ok(r.proof_status === 'approved' && r.points_awarded === 10 && r.review_note === 'Lovely', 'approval defaults to the prompt points and trims the note');
+  const m = (await sup(`select * from game_proof_moderation where response_id = $1`, [R1]))[0];
+  ok(m?.reviewed_by === FAMILY && m?.reviewed_at !== null, 'the reviewer and time live in game_proof_moderation');
+  ok(await count(`select count(*) n from game_proof_moderation where response_id = $1`, [R1]) === 1, 'HQ reads the moderation record');
+  ok(await fails(`insert into game_proof_moderation (response_id, project_id, reviewed_by) values ($1, $2, $3)`, [R2, P, FAMILY]), 'HQ cannot write moderation rows directly');
+  await db.query(`update game_responses set proof_path = 'x', guest_id = $2, proof_bytes = 5, share_on_wall = true, proof_attempt = 3, answer = '{"option":1}' where id = $1`, [R1, GUEST_B]);
+  const r2 = await respRow(R1);
+  ok(r2.proof_path === rpath(EV, GUEST, R1) && r2.guest_id === GUEST && r2.proof_bytes === 1000 && r2.share_on_wall === false && r2.proof_attempt === 1 && JSON.stringify(r2.answer) === '{}',
+    'HQ editors change the review fields only (path, owner, size, share flag and attempt are restored)');
+  ok(await updatedRows(`update game_responses set points_awarded = 500 where question_id = $1 and guest_id = $2`, [Q1, GUEST]) === 1
+    && (await respRow((await sup(`select id from game_responses where question_id = $1 and guest_id = $2`, [Q1, GUEST]))[0].id)).points_awarded === 10,
+    'an editor cannot rewrite a trivia score');
+});
+await as(DEV_E, true, async () => {
+  ok(await updatedRows(`update game_responses set share_on_wall = true where id = $1`, [R1]) === 1, 'a guest can share their approved proof');
+});
+// approved + shared but not featured: still off the wall
+await as(DISPLAY_DEV, true, async () => {
+  ok(await readable(rpath(EV, GUEST, R1)) === 0, 'an approved, shared proof that is not featured stays off the wall bytes');
+  ok((await db.query(`select * from display_game_proofs()`)).rows.length === 0, 'display_game_proofs skips a proof HQ did not feature');
+});
+await as(FAMILY, false, async () => { await db.query(`update game_responses set featured = true where id = $1`, [R1]); });
+await as(DEV_E, true, async () => {
+  await db.query(`update game_responses set share_on_wall = false where id = $1`, [R1]);
+});
+ok((await respRow(R1)).featured === false, 'withdrawing the share flag un-features the proof');
+await as(DEV_E, true, async () => { await db.query(`update game_responses set share_on_wall = true where id = $1`, [R1]); });
+await as(FAMILY, false, async () => { await db.query(`update game_responses set featured = true where id = $1`, [R1]); });
+await as(DEV_E, true, async () => {
+  ok(await failsWith('P0001', `update game_responses set proof_path = $2, proof_bytes = 900 where id = $1`, [R1, rpath(EV, GUEST, R1, 2)]),
+    'an approved proof cannot be replaced');
+  const lb = (await db.query(`select * from game_leaderboard($1)`, [H_PUB])).rows;
+  ok(lb.length === 1 && Number(lb[0].points) === 10, 'an approved proof scores on the hunt leaderboard');
+  ok(lb.every((r) => Object.keys(r).sort().join() === 'display_name,is_me,points,rank') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(lb)),
+    'the hunt leaderboard exposes no guest id');
+});
+
+// --- guest B: rejection and resubmission ---------------------------------------------------------
+await as(OWNER, false, async () => { await db.query(`select open_all_game_questions($1)`, [H_PUB]); });
+ok((await sup(`select closes_at, opens_at from game_questions where id = $1`, [HQ_A]))[0].closes_at === null
+  && (await sup(`select current_question_id from games where id = $1`, [H_PUB]))[0].current_question_id === null,
+  'opening hunt prompts neither closes siblings nor takes over the wall');
+ok((await sup(`select opens_at from game_questions where id = $1`, [HQ_B]))[0].opens_at !== null, 'open_all_game_questions opens the remaining prompts');
+await asGuest(GUEST_B, async () => {
+  await sendProofRow(R3, H_PUB, HQ_A, GUEST_B, rpath(EV, GUEST_B, R3));
+});
+await putObject(rpath(EV, GUEST_B, R3));
+await as(OWNER, false, async () => {
+  await db.query(`update game_responses set proof_status = 'rejected', points_awarded = 50, review_note = 'Too blurry' where id = $1`, [R3]);
+  const r = await respRow(R3);
+  ok(r.proof_status === 'rejected' && r.points_awarded === 0 && r.featured === false, 'a rejection scores nothing');
+  ok((await sup(`select reviewed_by from game_proof_moderation where response_id = $1`, [R3]))[0]?.reviewed_by === OWNER, 'a rejection is recorded with its reviewer');
+});
+await asGuest(GUEST_B, async () => {
+  const mine = (await db.query(`select * from my_game_proofs($1)`, [H_PUB])).rows;
+  ok(mine.length === 1 && mine[0].response_id === R3 && mine[0].status === 'rejected' && mine[0].review_note === 'Too blurry' && mine[0].points === null,
+    "my_game_proofs returns only the caller's proofs, with the reviewer's note and no points");
+  ok(await readable(rpath(EV, GUEST, R1)) === 0, "a guest cannot read another guest's approved proof bytes");
+  ok(await updatedRows(`update game_responses set share_on_wall = true where id = $1`, [R1]) === 0, "a guest cannot touch another guest's proof row");
+  ok(await failsWith('22023', `update game_responses set proof_path = $2, proof_bytes = 900 where id = $1`, [R3, rpath(EV, GUEST_B, R3, 3)]), 'a resubmission must use the next attempt number');
+  ok(await failsWith('22023', `update game_responses set proof_path = $2, proof_bytes = 900 where id = $1`, [R3, rpath(EV, GUEST, R3, 2)]), "a resubmission cannot move into another guest's folder");
+  ok(await failsWith('22023', `update game_responses set proof_path = $2, proof_bytes = null where id = $1`, [R3, rpath(EV, GUEST_B, R3, 2)]), 'a resubmission must declare its size');
+  await db.query(`update game_responses set proof_path = $2, proof_bytes = 900, proof_status = 'approved', points_awarded = 99 where id = $1`, [R3, rpath(EV, GUEST_B, R3, 2)]);
+  ok(true, 'a rejected proof can be replaced with the next attempt');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST_B, R3)]), 'the replaced attempt-1 name accepts no new bytes');
+  await db.query(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST_B, R3, 2)]);
+  ok(true, 'the attempt-2 object uploads');
+});
+{
+  const r = await respRow(R3);
+  ok(r.proof_attempt === 2 && r.proof_status === 'pending' && r.points_awarded === 0 && r.review_note === null && r.proof_bytes === 900,
+    'a replacement goes back to pending with no points or note, whatever the guest sent');
+  ok((await sup(`select count(*)::int n from game_proof_moderation where response_id = $1`, [R3]))[0].n === 0, 'a replacement clears the moderation record');
+}
+await as(OWNER, false, async () => { await db.query(`update game_responses set proof_status = 'rejected' where id = $1`, [R3]); });
+await asGuest(GUEST_B, async () => {
+  await db.query(`update game_responses set proof_path = $2, proof_bytes = 800 where id = $1`, [R3, rpath(EV, GUEST_B, R3, 3, 'jpg')]);
+});
+await as(OWNER, false, async () => { await db.query(`update game_responses set proof_status = 'rejected' where id = $1`, [R3]); });
+await asGuest(GUEST_B, async () => {
+  ok(await failsWith('P0001', `update game_responses set proof_path = $2, proof_bytes = 800 where id = $1`, [R3, rpath(EV, GUEST_B, R3, 4)]), 'a fourth attempt is refused');
+});
+ok((await respRow(R3)).proof_attempt === 3, 'three attempts at most');
+
+// --- who can see a proof's bytes and row ---------------------------------------------------------
+// hidden-from-wall game, private-event game and an unfeatured proof are never shown to the TV
+const R5 = rsp('05');
+await asGuest(GUEST_B, async () => { await sendProofRow(R5, H_PRIV, HP, GUEST_B, rpath(PRIV, GUEST_B, R5), { share: true }); });
+await putObject(rpath(PRIV, GUEST_B, R5));
+await putObject(rpath(EV, GUEST, R2));
+await as(OWNER, false, async () => {
+  await db.query(`update game_responses set proof_status = 'approved' where id = $1`, [R5]);
+  await db.query(`update game_responses set featured = true where id = $1`, [R5]);
+  await db.query(`update game_responses set proof_status = 'approved' where id = $1`, [R2]);
+});
+await as(DEV_E, true, async () => { await db.query(`update game_responses set share_on_wall = true where id = $1`, [R2]); });
+await as(OWNER, false, async () => { await db.query(`update game_responses set featured = true where id = $1`, [R2]); });
+await as(DISPLAY_DEV, true, async () => {
+  ok(await readable(rpath(EV, GUEST, R1)) === 1, 'a display reads an approved, shared and featured proof of a public wall game');
+  ok(await readable(rpath(EV, GUEST, R2)) === 0, 'a display cannot read a featured proof of a game that is off the wall');
+  ok(await readable(rpath(PRIV, GUEST_B, R5)) === 0, 'a display cannot read a private-event proof');
+  ok(await readable(rpath(EV, GUEST_B, R3, 3, 'jpg')) === 0, 'a display cannot read a rejected proof');
+  const wall = (await db.query(`select * from display_game_proofs()`)).rows;
+  ok(wall.length === 1 && wall[0].response_id === R1, 'display_game_proofs lists only the approved, shared, featured proof of a public wall game');
+  ok(wall.every((r) => Object.keys(r).sort().join() === 'approved_at,display_name,game_title,prompt,response_id,storage_path'), 'display_game_proofs exposes no guest id or reviewer');
+  ok(/^Demo/.test(wall[0].display_name) && !/[0-9a-f]{8}-/.test(wall[0].display_name), 'the TV label is a short name (private.wall_name)');
+  ok((await db.query(`select * from display_game_proofs(0)`)).rows.length === 1, 'display_game_proofs clamps the limit to at least 1');
+  ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [rpath(EV, GUEST, rsp('f1'))]), 'a display cannot upload a proof');
+  ok(await count(`select count(*) n from game_responses`) === 0, 'a display reads 0 game_responses');
+  ok(await count(`select count(*) n from game_proof_moderation`) === 0, 'a display reads 0 moderation rows');
+  ok(await updatedRows(`update game_responses set featured = true`) === 0, 'a display cannot review');
+  ok(await failsWith('42501', `select * from my_game_proofs($1)`, [H_PUB]), 'a display has no my_game_proofs');
+  ok(await failsWith('42501', `select * from game_leaderboard($1)`, [H_PRIV]), 'a display cannot read a private-event leaderboard');
+});
+await as(DEV_E, true, async () => {
+  ok(await readable(rpath(PRIV, GUEST_B, R5)) === 0, 'an uninvited guest cannot read private-event proof bytes');
+  ok(await failsWith('42501', `select * from display_game_proofs()`), 'a guest cannot call display_game_proofs');
+  ok(await count(`select count(*) n from game_proof_moderation`) === 0, 'a guest reads 0 moderation rows');
+  ok(await fails(`insert into game_proof_moderation (response_id, project_id, reviewed_by) values ($1, $2, $3)`, [R1, P, OWNER]), 'a guest cannot write moderation rows');
+  ok(await fails(`delete from game_proof_moderation`) || (await db.query(`delete from game_proof_moderation`)).affectedRows === 0, 'a guest cannot delete moderation rows');
+});
+await asGuest(GUEST_B, async () => {
+  ok(await readable(rpath(PRIV, GUEST_B, R5)) === 1, 'an invited guest reads their own private-event proof');
+  ok(await count(`select count(*) n from game_leaderboard($1)`, [H_PRIV]) === 1, 'an invited guest sees the private-event leaderboard with their approved proof');
+});
+
+// --- bingo: lines count approved squares only --------------------------------------------------------
+await as(OWNER, false, async () => { ok((await db.query(`select open_all_game_questions($1) n`, [B_PUB])).rows[0].n === 9, 'open_all_game_questions opens every square'); });
+// guest A: squares 0,1 approved, 2 pending → no line yet
+let n = 20;
+const bid = () => rsp(String(n++));
+const A_SQ = {};
+for (const [sq, status] of [[0, 'approved'], [1, 'approved'], [2, null]]) {
+  A_SQ[sq] = bid();
+  await landProof(GUEST, B_PUB, BQ[sq], A_SQ[sq], EV, status);
+}
+await asGuest(GUEST, async () => {
+  ok(await count(`select count(*) n from game_bingo_lines($1)`, [B_PUB]) === 0, 'two approved squares and a pending one make no line');
+  const lb = (await db.query(`select * from game_leaderboard($1)`, [B_PUB])).rows;
+  ok(lb.length === 1 && Number(lb[0].points) === 20, 'the bingo leaderboard counts approved squares only');
+});
+await as(OWNER, false, async () => { await db.query(`update game_responses set proof_status = 'approved' where id = $1`, [A_SQ[2]]); });
+for (const sq of [3, 6]) { A_SQ[sq] = bid(); await landProof(GUEST, B_PUB, BQ[sq], A_SQ[sq], EV, 'approved'); }
+// guest B: the diagonal and anti-diagonal, with a rejected square that must not count
+const B_SQ = {};
+for (const [sq, status] of [[0, 'approved'], [4, 'approved'], [8, 'approved'], [2, 'approved'], [6, 'approved'], [3, 'rejected']]) {
+  B_SQ[sq] = bid();
+  await landProof(GUEST_B, B_PUB, BQ[sq], B_SQ[sq], EV, status);
+}
+await asGuest(GUEST, async () => {
+  const rows = (await db.query(`select * from game_bingo_lines($1)`, [B_PUB])).rows;
+  const me = rows.find((r) => r.is_me);
+  ok(rows.length === 2 && Number(me?.lines) === 2, 'a completed row and column are two lines');
+  ok(rows.every((r) => Number(r.lines) === 2), 'a diagonal and an anti-diagonal are two lines (the rejected square adds none)');
+  ok(rows.every((r) => Object.keys(r).sort().join() === 'display_name,first_line_at,is_me,lines,rank') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(rows)), 'bingo lines expose no guest id');
+  const lb = (await db.query(`select * from game_leaderboard($1)`, [B_PUB])).rows;
+  ok(lb.length === 2 && lb.every((r) => Number(r.points) === 60), 'bingo points are approved squares plus the line bonus (5 x 50 + 2 x 5)');
+  ok((await db.query(`select * from game_bingo_lines($1)`, [H_PUB])).rows.length === 0, 'game_bingo_lines is empty for a hunt');
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await count(`select count(*) n from game_bingo_lines($1)`, [B_PUB]) === 2, 'the TV reads bingo standings for a public wall game');
+});
+
+// --- HQ counts, anonymous "owner" and table-level hygiene ---------------------------------------------
+await as(OWNER, false, async () => {
+  const c = (await db.query(`select proof_status, sum(proofs)::int n from v_proof_queue_counts where game_id = $1 group by 1`, [H_PUB])).rows;
+  ok(c.some((r) => r.proof_status === 'approved' && r.n === 1) && c.some((r) => r.proof_status === 'rejected' && r.n === 1), 'HQ proof counts per game and status');
+});
+await as(VIEWER, false, async () => { ok(await count(`select count(*) n from v_proof_queue_counts`) > 0, 'a viewer reads the proof counts'); });
+for (const [who, uidx] of [['guest', DEV_E], ['display', DISPLAY_DEV], ['anonymous "owner"', ROGUE]]) {
+  await as(uidx, true, async () => {
+    ok(await count(`select count(*) n from v_proof_queue_counts`) === 0, `${who} counts 0 proofs`);
+    ok(await count(`select count(*) n from game_proof_moderation`) === 0, `${who} reads 0 moderation rows`);
+  });
+}
+await as(ROGUE, true, async () => {
+  ok(await count(`select count(*) n from game_responses`) === 0, 'an anonymous "owner" reads 0 game_responses');
+  ok(await updatedRows(`update game_responses set proof_status = 'approved'`) === 0, 'an anonymous "owner" cannot review');
+});
+const polNames = (await db.query(`select policyname from pg_policies where tablename = 'game_responses' order by 1`)).rows.map((r) => r.policyname).join();
+ok(polNames === 'guest_insert,guest_proof_read,guest_update,hq_read,hq_write', 'game_responses has no display policy, and the only guest SELECT policy is the own-proof one');
+const modPriv7 = (await db.query(`select
+  has_table_privilege('anon', 'public.game_proof_moderation', 'select') a,
+  has_table_privilege('authenticated', 'public.game_proof_moderation', 'insert') b,
+  has_table_privilege('authenticated', 'public.game_proof_moderation', 'update') c,
+  has_table_privilege('authenticated', 'public.game_proof_moderation', 'delete') d,
+  (select relrowsecurity from pg_class where oid = 'public.game_proof_moderation'::regclass) e`)).rows[0];
+ok(modPriv7.a === false && modPriv7.b === false && modPriv7.c === false && modPriv7.d === false && modPriv7.e === true,
+  'game_proof_moderation: RLS on, anon has nothing, clients have no write privilege');
+ok((await db.query(`select count(*)::int n from information_schema.columns where table_name = 'game_responses' and column_name in ('reviewed_by', 'reviewed_at', 'moderated_by')`)).rows[0].n === 0,
+  'game_responses carries no reviewer identity');
+const anonFn = (await db.query(`select
+  has_function_privilege('anon', 'public.my_game_proofs(uuid)', 'execute') a,
+  has_function_privilege('anon', 'public.game_bingo_lines(uuid, int)', 'execute') b,
+  has_function_privilege('anon', 'public.display_game_proofs(int)', 'execute') c,
+  has_function_privilege('anon', 'public.open_all_game_questions(uuid)', 'execute') d,
+  has_function_privilege('anon', 'public.game_leaderboard(uuid, int)', 'execute') e,
+  has_table_privilege('anon', 'public.v_proof_queue_counts', 'select') f,
+  has_function_privilege('authenticated', 'private.bingo_lines(uuid)', 'execute') g`)).rows[0];
+ok(!anonFn.a && !anonFn.b && !anonFn.c && !anonFn.d && !anonFn.e && !anonFn.f && !anonFn.g, 'anon cannot call the proof RPCs or read the counts view, and clients cannot call private.bingo_lines');
+const unsafe7b = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where p.prosecdef and n.nspname in ('public', 'private')
+    and p.proname in ('my_game_proofs', 'game_bingo_lines', 'display_game_proofs', 'bingo_lines', 'game_leaderboard',
+                      'game_response_guard', 'game_response_update_guard', 'game_proof_moderation_sync', 'can_upload_event_media', 'can_read_event_media')
+    and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+ok(unsafe7b.length === 0, 'every Phase 7b definer function pins search_path to empty');
+ok((await db.query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'can_upload_event_media'`)).rows[0].n === 1,
+  'there is still exactly one can_upload_event_media');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

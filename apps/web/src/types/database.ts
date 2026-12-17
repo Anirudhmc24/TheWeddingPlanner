@@ -678,6 +678,36 @@ export type Database = {
           },
         ]
       }
+      game_proof_moderation: {
+        Row: {
+          project_id: string
+          response_id: string
+          reviewed_at: string
+          reviewed_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          project_id: string
+          response_id: string
+          reviewed_at?: string
+          reviewed_by?: string | null
+        }
+        Update: {
+          project_id?: string
+          response_id?: string
+          reviewed_at?: string
+          reviewed_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "game_proof_moderation_response_id_project_id_fkey"
+            columns: ["response_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "game_responses"
+            referencedColumns: ["id", "project_id"]
+          },
+        ]
+      }
       game_questions: {
         Row: {
           closes_at: string | null
@@ -727,39 +757,57 @@ export type Database = {
         Row: {
           answer: NonNullable<Json>
           created_at: string
+          featured: boolean
           game_id: string
           guest_id: string
           id: string
           is_correct: boolean | null
           points_awarded: number
           project_id: string
+          proof_attempt: number | null
+          proof_bytes: number | null
           proof_path: string | null
+          proof_status: Database["public"]["Enums"]["proof_status"] | null
           question_id: string
+          review_note: string | null
+          share_on_wall: boolean
         }
         ComputedFields: never
         Insert: {
           answer: NonNullable<Json>
           created_at?: string
+          featured?: boolean
           game_id: string
           guest_id: string
           id?: string
           is_correct?: boolean | null
           points_awarded?: number
           project_id: string
+          proof_attempt?: number | null
+          proof_bytes?: number | null
           proof_path?: string | null
+          proof_status?: Database["public"]["Enums"]["proof_status"] | null
           question_id: string
+          review_note?: string | null
+          share_on_wall?: boolean
         }
         Update: {
           answer?: NonNullable<Json>
           created_at?: string
+          featured?: boolean
           game_id?: string
           guest_id?: string
           id?: string
           is_correct?: boolean | null
           points_awarded?: number
           project_id?: string
+          proof_attempt?: number | null
+          proof_bytes?: number | null
           proof_path?: string | null
+          proof_status?: Database["public"]["Enums"]["proof_status"] | null
           question_id?: string
+          review_note?: string | null
+          share_on_wall?: boolean
         }
         Relationships: [
           {
@@ -3159,6 +3207,24 @@ export type Database = {
           },
         ]
       }
+      v_proof_queue_counts: {
+        Row: {
+          game_id: string | null
+          project_id: string | null
+          proof_status: Database["public"]["Enums"]["proof_status"] | null
+          proofs: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "game_responses_game_id_project_id_fkey"
+            columns: ["game_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "games"
+            referencedColumns: ["id", "project_id"]
+          },
+        ]
+      }
       v_quote_margins: {
         Row: {
           client_total: number | null
@@ -3256,6 +3322,17 @@ export type Database = {
         Args: { p_endpoint: string }
         Returns: undefined
       }
+      display_game_proofs: {
+        Args: { p_limit?: number }
+        Returns: {
+          approved_at: string
+          display_name: string
+          game_title: string
+          prompt: string
+          response_id: string
+          storage_path: string
+        }[]
+      }
       display_project: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3289,6 +3366,16 @@ export type Database = {
       duplicate_quotation_version: {
         Args: { p_quotation: string }
         Returns: string
+      }
+      game_bingo_lines: {
+        Args: { p_game: string; p_limit?: number }
+        Returns: {
+          display_name: string
+          first_line_at: string
+          is_me: boolean
+          lines: number
+          rank: number
+        }[]
       }
       game_leaderboard: {
         Args: { p_game: string; p_limit?: number }
@@ -3335,6 +3422,20 @@ export type Database = {
           question_id: string
         }[]
       }
+      my_game_proofs: {
+        Args: { p_game: string }
+        Returns: {
+          attempt: number
+          points: number
+          proof_path: string
+          question_id: string
+          response_id: string
+          review_note: string
+          share_on_wall: boolean
+          status: Database["public"]["Enums"]["proof_status"]
+          uploaded: boolean
+        }[]
+      }
       my_household: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3344,6 +3445,7 @@ export type Database = {
           plus_ones_allowed: number
         }[]
       }
+      open_all_game_questions: { Args: { p_game: string }; Returns: number }
       open_game_question: { Args: { p_question: string }; Returns: undefined }
       purge_expired_biometrics: {
         Args: Record<PropertyKey, never>
@@ -3405,6 +3507,7 @@ export type Database = {
       pledge_status: "pledged" | "received" | "unmatched" | "cancelled"
       project_role: "client_admin" | "family" | "viewer"
       project_status: "planning" | "live" | "wrapped" | "archived"
+      proof_status: "pending" | "approved" | "rejected"
       quotation_status:
         | "draft"
         | "received"
@@ -3581,6 +3684,7 @@ export const Constants = {
       pledge_status: ["pledged", "received", "unmatched", "cancelled"],
       project_role: ["client_admin", "family", "viewer"],
       project_status: ["planning", "live", "wrapped", "archived"],
+      proof_status: ["pending", "approved", "rejected"],
       quotation_status: [
         "draft",
         "received",
