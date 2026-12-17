@@ -77,7 +77,7 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] Guest play at `/invite/:token/games` (waiting → answering → saved → revealed, live poll bars, leaderboard) plus a "game is live" card on Home
 - [x] TV wall: an open question takes over; reveal and standings join the rotation; read-only, first name + initial only
 - [ ] Deferred: scavenger hunt and bingo (need Phase 7 guest uploads)
-- **Gate:** vitest 358/358 ✔ · test:db ✔ (446 checks incl. guests never read `game_answer_keys`, the TV can't write, private-event games hidden from displays and uninvited guests) · typecheck ✔ · build ✔ · browser check with mocked Supabase ✔ (HQ 1280×800, guest 360 px, TV 1920×1080; zero console errors, no horizontal overflow) · pgTAP ⏳ (no Docker; `011_games.test.sql`, 49 assertions, written, not run) · manual check on a real event ⏳ (live Realtime, hosted).
+- **Gate:** vitest 358/358 ✔ · test:db ✔ (446 checks incl. guests never read `game_answer_keys`, the TV can't write, private-event games hidden from displays and uninvited guests) · typecheck ✔ · build ✔ · browser check with mocked Supabase ✔ (HQ 1280×800, guest 360 px, TV 1920×1080; zero console errors, no horizontal overflow) · pgTAP ⏳ (no Docker; `011_games.test.sql`, 49 assertions, written, not run) · manual check on production ✔ (owner, 2026-12-18: built a game and question in HQ, went live, opened and closed it, answered from a guest phone and saw the reveal; a TV display link was created) · TV wall watched on a real screen ⏳.
 
 ## Phase 7: Disposable camera + Instax
 - [ ] `getUserMedia` camera, client WebP compression (`OffscreenCanvas`, ≤ 1600px, q≈0.8), upload to `event-media/{p}/{e}/guest/{guest}/{id}.webp`, film counter, quota UX
