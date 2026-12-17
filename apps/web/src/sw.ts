@@ -2,6 +2,7 @@
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { pushTarget } from './shared/push-target';
+import { isSkipWaitingMessage } from './shared/sw-messages';
 import { payloadFromFormData, shareInbox } from './shared/share-inbox';
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -16,7 +17,7 @@ cleanupOutdatedCaches();
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')));
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'SKIP_WAITING') void self.skipWaiting();
+  if (isSkipWaitingMessage(event.data)) void self.skipWaiting();
 });
 
 // Control open pages right after activation, so the very first visit already works offline.
