@@ -1,4 +1,5 @@
 import { gameSlides, type GameSlide, type WallGame } from '@/features/games/lib/wall';
+import type { ProofGame } from '@/features/games/proof-rpc';
 
 export interface WallEvent {
   id: string;
@@ -33,11 +34,43 @@ export interface PhotoSlideData {
 /** At most this many photos join one pass of the rotation, newest first. */
 export const MAX_PHOTO_SLIDES = 10;
 
+/** One approved, shared and featured hunt or bingo photo. The name is already wall-safe. */
+export interface ProofSlideData {
+  id: string;
+  url: string;
+  prompt: string;
+  gameTitle: string;
+  name: string;
+}
+
+/** At most this many proof photos join one pass of the rotation, so they never crowd out the rest. */
+export const MAX_PROOF_SLIDES = 8;
+
+export type ProofSlide =
+  | { kind: 'proof'; proof: ProofSlideData }
+  | { kind: 'proof_board'; game: ProofGame; final: boolean };
+
+/** How long an ended hunt or bingo's final standings stay in the rotation. */
+export const PROOF_FINAL_MS = 2 * 60 * 60 * 1000;
+
+/** Standings slides for hunt and bingo games that have something to show. Draft games and empty boards are left out. */
+export function proofBoardSlides(games: readonly ProofGame[], now: number): ProofSlide[] {
+  return games.flatMap((game): ProofSlide[] => {
+    if (game.status === 'draft') return [];
+    const hasRows = game.kind === 'bingo' ? game.bingo.length > 0 : game.leaderboard.length > 0;
+    if (!hasRows) return [];
+    if (game.status === 'paused') return [{ kind: 'proof_board', game, final: false }];
+    if (game.status === 'ended') return now - Date.parse(game.updatedAt) < PROOF_FINAL_MS ? [{ kind: 'proof_board', game, final: true }] : [];
+    return [{ kind: 'proof_board', game, final: false }];
+  });
+}
+
 export type Slide<T> =
   | { kind: 'welcome' }
   | { kind: 'event'; event: T; live: boolean }
   | { kind: 'counts'; rows: Array<{ event: T; total: number }> }
   | { kind: 'photo'; photo: PhotoSlideData }
+  | ProofSlide
   | GameSlide;
 
 /**
@@ -52,6 +85,8 @@ export function buildSlides<T extends WallEvent>(
   now: Date,
   games: readonly WallGame[] = [],
   photos: readonly PhotoSlideData[] = [],
+  proofs: readonly ProofSlideData[] = [],
+  proofGames: readonly ProofGame[] = [],
 ): Array<Slide<T>> {
   const t = now.getTime();
   const sorted = [...events].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
@@ -62,7 +97,9 @@ export function buildSlides<T extends WallEvent>(
   const rows = sorted.map((event) => ({ event, total: totals.get(event.id) ?? 0 })).filter((r) => r.total > 0);
   if (rows.length > 0) slides.push({ kind: 'counts', rows });
   for (const photo of photos.slice(0, MAX_PHOTO_SLIDES)) slides.push({ kind: 'photo', photo });
+  for (const proof of proofs.slice(0, MAX_PROOF_SLIDES)) slides.push({ kind: 'proof', proof });
   slides.push(...gameSlides(games, t));
+  slides.push(...proofBoardSlides(proofGames, t));
   return slides;
 }
 

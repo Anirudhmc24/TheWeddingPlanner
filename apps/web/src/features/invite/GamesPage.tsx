@@ -1,11 +1,14 @@
 import { useState } from 'react';
-import { percentages, type LeaderRow, type QuestionResult } from '@/features/games/lib/games';
+import { percentages, type QuestionResult } from '@/features/games/lib/games';
 import type { WallGame, WallQuestion } from '@/features/games/lib/wall';
+import { fetchProofGames } from '@/features/games/proof-rpc';
 import { fetchGameBundle, subscribeToGames } from '@/features/games/rpc';
 import { useLiveData } from '@/features/games/useLiveData';
 import { useAction } from '@/lib/useAsync';
 import { fetchMyAnswers, submitAnswer } from './games-queries';
 import { useInvite } from './InviteContext';
+import { Leaderboard } from './Leaderboard';
+import { ProofGames } from './ProofGames';
 import { answerErrorMessage, playView, resultLine, sortGames, type MyAnswer } from './lib/games';
 import { Card, PageTitle, Status } from './ui/kit';
 import { guestChip } from './ui/styles';
@@ -18,7 +21,8 @@ export function GamesPage() {
     async () => {
       const games = await fetchGameBundle('guest', project.id);
       const answers = await fetchMyAnswers(games.map((g) => g.id));
-      return { games, answers };
+      const proofGames = (await fetchProofGames('guest', project.id)).filter((g) => g.status !== 'draft');
+      return { games, answers, proofGames };
     },
     (onChange) => subscribeToGames('guest', project.id, onChange),
     POLL_MS,
@@ -31,10 +35,13 @@ export function GamesPage() {
   return (
     <div className="space-y-6">
       <PageTitle title="Games">Play along on your phone while the celebrations go on.</PageTitle>
-      {games.length === 0 ? (
+      {games.length === 0 && live.data.proofGames.length === 0 ? (
         <p className="text-center text-muted">No game right now. When the family starts one, it will appear here.</p>
       ) : (
-        games.map((game) => <GameCard key={game.id} game={game} answers={live.data?.answers ?? new Map()} onAnswered={live.refresh} />)
+        <>
+          {games.map((game) => <GameCard key={game.id} game={game} answers={live.data?.answers ?? new Map()} onAnswered={live.refresh} />)}
+          {live.data.proofGames.length > 0 ? <ProofGames games={live.data.proofGames} /> : null}
+        </>
       )}
     </div>
   );
@@ -148,25 +155,6 @@ function Bars({ question, result, chosen }: { question: WallQuestion; result: Qu
         );
       })}
     </ul>
-  );
-}
-
-function Leaderboard({ rows }: { rows: readonly LeaderRow[] }) {
-  return (
-    <div className="mt-6 border-t border-line pt-4">
-      <h4 className="font-display text-lg">Leaderboard</h4>
-      <ol className="mt-2 divide-y divide-line">
-        {rows.map((row) => (
-          <li key={`${row.rank}-${row.displayName}-${row.isMe ? 'me' : ''}`} className={`flex justify-between gap-3 py-2 ${row.isMe ? 'font-medium text-accent' : ''}`}>
-            <span className="[overflow-wrap:anywhere]">
-              {row.rank}. {row.displayName}
-              {row.isMe ? ' (you)' : ''}
-            </span>
-            <span className="tabular-nums">{row.points}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
   );
 }
 

@@ -1,14 +1,103 @@
-import type { Database } from '@/types/database';
+import type { Database, Json } from '@/types/database';
 
 export type GameKind = Database['public']['Enums']['game_kind'];
 export type GameStatus = Database['public']['Enums']['game_status'];
 
-/** Hunt and bingo exist in the schema, but guests can't play them until photo uploads land. */
+/**
+ * "Playable" means a multiple-choice question: options, one answer, results bars. Hunt and bingo
+ * are proof games (a photo per prompt); they have their own types and never take over the wall.
+ */
 export type PlayableKind = 'trivia' | 'poll';
 export const PLAYABLE_KINDS: readonly PlayableKind[] = ['trivia', 'poll'];
 
 export function isPlayableKind(kind: GameKind): kind is PlayableKind {
   return kind === 'trivia' || kind === 'poll';
+}
+
+export type ProofKind = 'scavenger_hunt' | 'bingo';
+export const PROOF_KINDS: readonly ProofKind[] = ['scavenger_hunt', 'bingo'];
+
+export function isProofKind(kind: GameKind): kind is ProofKind {
+  return kind === 'scavenger_hunt' || kind === 'bingo';
+}
+
+/** Every kind the builder offers. */
+export const BUILDABLE_KINDS: readonly GameKind[] = ['trivia', 'poll', 'scavenger_hunt', 'bingo'];
+
+export type BingoSize = 3 | 4 | 5;
+export const BINGO_SIZES: readonly BingoSize[] = [3, 4, 5];
+export const LINE_BONUS_MAX = 1000;
+
+function configObject(config: unknown): Record<string, unknown> {
+  return typeof config === 'object' && config !== null && !Array.isArray(config) ? (config as Record<string, unknown>) : {};
+}
+
+/** games.config.size, clamped to a real grid. The database uses the same rule (3..5, default 3). */
+export function bingoSize(config: unknown): BingoSize {
+  const size = configObject(config)['size'];
+  return size === 4 || size === 5 ? size : 3;
+}
+
+/** games.config.line_bonus: a whole number of points per completed line (0 when missing or odd). */
+export function lineBonus(config: unknown): number {
+  const bonus = configObject(config)['line_bonus'];
+  return typeof bonus === 'number' && Number.isInteger(bonus) && bonus >= 0 && bonus <= 9999 ? bonus : 0;
+}
+
+export interface GameFormDraft {
+  title: string;
+  kind: GameKind;
+  eventId: string;
+  /** Typed into a select / text box. Only bingo reads these. */
+  size: string;
+  bonus: string;
+}
+
+export type GameFormCheck =
+  | { ok: true; value: { title: string; kind: GameKind; eventId: string | null; config: Record<string, number> } }
+  | { ok: false; error: string };
+
+/**
+ * A hunt or bingo game must belong to one event: the proof's storage path and every visibility
+ * rule are event-scoped, and the database refuses proofs for a game without one.
+ */
+export function validateGameForm(draft: GameFormDraft): GameFormCheck {
+  const title = draft.title.trim();
+  if (!title) return { ok: false, error: 'Give the game a title.' };
+  if (isProofKind(draft.kind) && !draft.eventId) return { ok: false, error: 'Choose the celebration this game belongs to.' };
+  if (draft.kind !== 'bingo') return { ok: true, value: { title, kind: draft.kind, eventId: draft.eventId || null, config: {} } };
+  const size = Number(draft.size);
+  if (!BINGO_SIZES.some((s) => s === size)) return { ok: false, error: 'Pick a 3×3, 4×4 or 5×5 card.' };
+  const raw = draft.bonus.trim() === '' ? '0' : draft.bonus.trim();
+  if (!/^\d{1,4}$/.test(raw) || Number(raw) > LINE_BONUS_MAX) return { ok: false, error: `The line bonus must be a whole number up to ${LINE_BONUS_MAX}.` };
+  return { ok: true, value: { title, kind: 'bingo', eventId: draft.eventId, config: { size, line_bonus: Number(raw) } } };
+}
+
+/** The stored config with this form's settings laid over it, so an edit never drops keys it doesn't own. */
+export function mergeConfig(existing: Json | undefined, patch: Record<string, number>): { [key: string]: Json | undefined } {
+  const base = typeof existing === 'object' && existing !== null && !Array.isArray(existing) ? existing : {};
+  return { ...base, ...patch };
+}
+
+export const PROOF_PROMPT_MAX = 120;
+
+/** A hunt prompt or a bingo square: text and points, no options. */
+export function validateProofPrompt(draft: { prompt: string; points: string }): QuestionCheck {
+  const prompt = draft.prompt.trim();
+  if (!prompt) return { ok: false, error: 'Write the prompt.' };
+  if (prompt.length > PROOF_PROMPT_MAX) return { ok: false, error: `Keep the prompt under ${PROOF_PROMPT_MAX} characters.` };
+  const raw = draft.points.trim() === '' ? '0' : draft.points.trim();
+  if (!/^\d{1,4}$/.test(raw) || Number(raw) > POINTS_MAX) return { ok: false, error: `Points must be a whole number up to ${POINTS_MAX}.` };
+  return { ok: true, value: { prompt, options: [], points: Number(raw) } };
+}
+
+/** A bingo card needs size × size squares before it can go live. null = fine. */
+export function bingoBoardProblem(squares: number, size: BingoSize): string | null {
+  const needed = size * size;
+  if (squares === needed) return null;
+  return squares < needed
+    ? `A ${size}×${size} card needs ${needed} squares; add ${needed - squares} more.`
+    : `A ${size}×${size} card has ${needed} squares; the last ${squares - needed} won’t be used.`;
 }
 
 export const KIND_LABELS: Record<GameKind, string> = {

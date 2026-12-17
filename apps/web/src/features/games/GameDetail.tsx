@@ -4,11 +4,13 @@ import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { canSeeCosts } from '@/features/quotes/lib/cost-visibility';
 import { useAction } from '@/lib/useAsync';
+import { ProofGameDetail } from './ProofGameDetail';
 import { loadAnswerKeys, saveAnswerKey } from './answer-key-queries';
 import {
   MAX_OPTIONS,
   STATUS_LABELS,
   isPlayableKind,
+  isProofKind,
   nextStatuses,
   parseOptions,
   percentages,
@@ -37,7 +39,14 @@ const STATE_TONES = { unopened: 'muted', open: 'ok', closed: 'warn' } as const;
 const STATUS_ACTION_LABELS: Record<GameStatus, string> = { draft: 'Back to draft', live: 'Go live', paused: 'Pause', ended: 'End game' };
 const POLL_MS = 5_000;
 
-export function GameDetail({ game, onGameChanged, onDeleted }: { game: GameRow; onGameChanged: () => void; onDeleted: () => void }) {
+type DetailProps = { game: GameRow; onGameChanged: () => void; onDeleted: () => void };
+
+/** Hunt and bingo have prompts and a photo review queue; trivia and poll have options and result bars. */
+export function GameDetail(props: DetailProps) {
+  return isProofKind(props.game.kind) ? <ProofGameDetail {...props} /> : <ChoiceGameDetail {...props} />;
+}
+
+function ChoiceGameDetail({ game, onGameChanged, onDeleted }: DetailProps) {
   const { projectId, role } = useHqProject();
   // Correct answers are an internal-staff table: family and client admins build questions only.
   const internal = canSeeCosts(role);

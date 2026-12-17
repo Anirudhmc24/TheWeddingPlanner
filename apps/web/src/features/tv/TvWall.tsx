@@ -6,16 +6,20 @@ import { subscribeToGames } from '@/features/games/rpc';
 import { useLiveData } from '@/features/games/useLiveData';
 import { InstaxFrame } from '@/features/camera/InstaxFrame';
 import { formatTime, formatTimeRange, groupByDay } from '@/features/invite/lib/schedule';
-import { GameBoardView, GameQuestionView, GameRevealView } from './GameSlides';
+import type { ProofGame } from '@/features/games/proof-rpc';
+import { GameBoardView, GameQuestionView, GameRevealView, ProofBoardView, ProofPhotoView } from './GameSlides';
 import { buildSlides, slideAt, type Slide } from './lib/rotation';
 import {
   DisplayInactiveError,
   fetchWallData,
   fetchWallGames,
   fetchWallPhotos,
+  fetchWallProofGames,
+  fetchWallProofs,
   subscribeToWallPhotos,
   subscribeToWishes,
   type WallPhoto,
+  type WallProof,
   type WallData,
   type WallEventRow,
   type WallProject,
@@ -28,6 +32,8 @@ const POLL_MS = 30_000;
 const GAME_POLL_MS = 5_000;
 const NO_GAMES: readonly WallGame[] = [];
 const NO_PHOTOS: readonly WallPhoto[] = [];
+const NO_PROOFS: readonly WallProof[] = [];
+const NO_PROOF_GAMES: readonly ProofGame[] = [];
 const EMPTY: WallData = { events: [], totals: new Map(), wishes: [] };
 
 function useWallData(projectId: string, onInactive: () => void): WallData {
@@ -93,6 +99,23 @@ function useWallPhotos(projectId: string, onInactive: () => void): readonly Wall
   return live.data ?? NO_PHOTOS;
 }
 
+function useWallProofs(projectId: string, onInactive: () => void): { proofs: readonly WallProof[]; proofGames: readonly ProofGame[] } {
+  const live = useLiveData(
+    async () => {
+      const [proofs, proofGames] = await Promise.all([fetchWallProofs(), fetchWallProofGames(projectId)]);
+      return { proofs, proofGames };
+    },
+    // Approvals are decided by HQ and reach the wall through the database; the poll is the only signal needed.
+    null,
+    GAME_POLL_MS * 2,
+    [projectId],
+    (error) => {
+      if (error instanceof DisplayInactiveError) onInactive();
+    },
+  );
+  return { proofs: live.data?.proofs ?? NO_PROOFS, proofGames: live.data?.proofGames ?? NO_PROOF_GAMES };
+}
+
 function useTick(ms: number): number {
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -106,11 +129,12 @@ export function TvWall({ project, onInactive }: { project: WallProject; onInacti
   const { events, totals, wishes } = useWallData(project.id, onInactive);
   const games = useWallGames(project.id, onInactive);
   const photos = useWallPhotos(project.id, onInactive);
+  const { proofs, proofGames } = useWallProofs(project.id, onInactive);
   const step = useTick(SLIDE_MS);
   const now = new Date();
   // An open question takes over the whole wall until HQ closes it.
   const takeover = takeoverSlide(games, now.getTime());
-  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games, photos), step) ?? { kind: 'welcome' as const };
+  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games, photos, proofs, proofGames), step) ?? { kind: 'welcome' as const };
   const brand = parseBrandConfig(project.brand_config);
 
   return (
@@ -187,6 +211,10 @@ function SlideView({ slide, project }: { slide: Slide<WallEventRow>; project: Wa
           <p className="mt-6 text-3xl text-muted">{slide.photo.name}</p>
         </div>
       );
+    case 'proof':
+      return <ProofPhotoView proof={slide.proof} />;
+    case 'proof_board':
+      return <ProofBoardView game={slide.game} final={slide.final} />;
     case 'game_question':
       return <GameQuestionView game={slide.game} question={slide.question} result={slide.result} />;
     case 'game_reveal':

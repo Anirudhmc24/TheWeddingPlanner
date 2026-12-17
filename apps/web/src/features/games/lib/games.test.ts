@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  bingoBoardProblem,
+  bingoSize,
   groupResults,
   isPlayableKind,
+  isProofKind,
+  lineBonus,
   nextStatuses,
   parseOptions,
   percentages,
   questionState,
   toLeaderRows,
+  validateGameForm,
+  validateProofPrompt,
   validateQuestion,
 } from './games';
 
@@ -105,5 +111,67 @@ describe('small helpers', () => {
   it('toLeaderRows keeps only wall-safe fields', () => {
     const [row] = toLeaderRows([{ rank: 1, display_name: 'Priya S.', points: 20, is_me: true }]);
     expect(row).toEqual({ rank: 1, displayName: 'Priya S.', points: 20, isMe: true });
+  });
+});
+
+describe('proof kinds', () => {
+  it('hunt and bingo are proof games, trivia and poll are choice games', () => {
+    expect((['trivia', 'poll', 'scavenger_hunt', 'bingo'] as const).map(isProofKind)).toEqual([false, false, true, true]);
+    expect((['trivia', 'poll', 'scavenger_hunt', 'bingo'] as const).map(isPlayableKind)).toEqual([true, true, false, false]);
+  });
+});
+
+describe('bingoSize / lineBonus', () => {
+  it('reads the config and falls back to a 3x3 card with no bonus', () => {
+    expect(bingoSize({ size: 5 })).toBe(5);
+    expect(bingoSize({ size: 4 })).toBe(4);
+    for (const odd of [{}, { size: 7 }, { size: '4' }, null, [], 'x']) expect(bingoSize(odd)).toBe(3);
+    expect(lineBonus({ line_bonus: 5 })).toBe(5);
+    for (const odd of [{}, { line_bonus: -1 }, { line_bonus: 1.5 }, { line_bonus: '5' }, { line_bonus: 100000 }, null]) expect(lineBonus(odd)).toBe(0);
+  });
+});
+
+describe('validateGameForm', () => {
+  const form = { title: ' Mehendi hunt ', kind: 'scavenger_hunt' as const, eventId: 'e1', size: '3', bonus: '' };
+  it('a hunt needs a title and an event', () => {
+    expect(validateGameForm(form)).toEqual({ ok: true, value: { title: 'Mehendi hunt', kind: 'scavenger_hunt', eventId: 'e1', config: {} } });
+    expect(validateGameForm({ ...form, eventId: '' })).toEqual({ ok: false, error: 'Choose the celebration this game belongs to.' });
+    expect(validateGameForm({ ...form, title: '  ' })).toEqual({ ok: false, error: 'Give the game a title.' });
+  });
+  it('trivia and poll can still be for all guests', () => {
+    expect(validateGameForm({ ...form, kind: 'trivia', eventId: '' })).toMatchObject({ ok: true, value: { eventId: null, config: {} } });
+  });
+  it('bingo stores its card size and line bonus', () => {
+    expect(validateGameForm({ ...form, kind: 'bingo', size: '4', bonus: '5' })).toMatchObject({ ok: true, value: { config: { size: 4, line_bonus: 5 } } });
+    expect(validateGameForm({ ...form, kind: 'bingo', size: '3', bonus: '' })).toMatchObject({ ok: true, value: { config: { size: 3, line_bonus: 0 } } });
+  });
+  it.each([
+    [{ size: '6' }, 'Pick a 3×3, 4×4 or 5×5 card.'],
+    [{ bonus: '-1' }, 'The line bonus must be a whole number up to 1000.'],
+    [{ bonus: '1001' }, 'The line bonus must be a whole number up to 1000.'],
+    [{ bonus: '2.5' }, 'The line bonus must be a whole number up to 1000.'],
+  ])('refuses bad bingo settings %j', (over, error) => {
+    expect(validateGameForm({ ...form, kind: 'bingo', ...over })).toEqual({ ok: false, error });
+  });
+});
+
+describe('validateProofPrompt', () => {
+  it('keeps the text and points, with no options', () => {
+    expect(validateProofPrompt({ prompt: ' Find the henna cone ', points: '10' })).toEqual({ ok: true, value: { prompt: 'Find the henna cone', options: [], points: 10 } });
+    expect(validateProofPrompt({ prompt: 'x', points: '' })).toMatchObject({ ok: true, value: { points: 0 } });
+  });
+  it('refuses empty, long and bad points', () => {
+    expect(validateProofPrompt({ prompt: ' ', points: '1' })).toEqual({ ok: false, error: 'Write the prompt.' });
+    expect(validateProofPrompt({ prompt: 'x'.repeat(121), points: '1' }).ok).toBe(false);
+    expect(validateProofPrompt({ prompt: 'x', points: '1001' }).ok).toBe(false);
+    expect(validateProofPrompt({ prompt: 'x', points: 'ten' }).ok).toBe(false);
+  });
+});
+
+describe('bingoBoardProblem', () => {
+  it('needs exactly size squared squares', () => {
+    expect(bingoBoardProblem(9, 3)).toBeNull();
+    expect(bingoBoardProblem(7, 3)).toBe('A 3×3 card needs 9 squares; add 2 more.');
+    expect(bingoBoardProblem(11, 3)).toBe('A 3×3 card has 9 squares; the last 2 won’t be used.');
   });
 });

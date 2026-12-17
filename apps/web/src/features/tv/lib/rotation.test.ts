@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildSlides, currentAndNext, MAX_PHOTO_SLIDES, slideAt } from './rotation';
+import type { ProofGame } from '@/features/games/proof-rpc';
+import { buildSlides, currentAndNext, MAX_PHOTO_SLIDES, MAX_PROOF_SLIDES, PROOF_FINAL_MS, proofBoardSlides, slideAt } from './rotation';
 
 const mehendi = { id: 'm', starts_at: '2027-04-28T10:30:00Z', ends_at: '2027-04-28T16:30:00Z' };
 const reception = { id: 'r', starts_at: '2027-04-29T13:30:00Z', ends_at: null };
@@ -65,5 +66,36 @@ describe('photo slides', () => {
   });
   it('leaves the rotation unchanged without photos', () => {
     expect(buildSlides(events, new Map(), now, [], []).some((s) => s.kind === 'photo')).toBe(false);
+  });
+});
+
+describe('proof slides', () => {
+  const now = new Date('2027-04-28T12:00:00Z');
+  const proofGame = (over: Partial<ProofGame> = {}): ProofGame => ({
+    id: 'g', title: 'Mehendi hunt', kind: 'scavenger_hunt', status: 'live', eventId: 'e', size: 3, lineBonus: 0, updatedAt: '2027-04-28T11:00:00Z',
+    prompts: [], leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false }], bingo: [], ...over,
+  });
+  const proof = (n: number) => ({ id: `p${n}`, url: `u${n}`, prompt: 'A dhol', gameTitle: 'Hunt', name: 'Priya S.' });
+
+  it('adds featured proof photos after the photos, capped', () => {
+    const slides = buildSlides(events, new Map(), now, [], [], Array.from({ length: 20 }, (_, i) => proof(i)));
+    expect(slides.filter((s) => s.kind === 'proof')).toHaveLength(MAX_PROOF_SLIDES);
+  });
+  it('leaves the rotation unchanged without proofs', () => {
+    expect(buildSlides(events, new Map(), now).some((s) => s.kind === 'proof' || s.kind === 'proof_board')).toBe(false);
+  });
+  it('shows standings for a live hunt and lines for bingo', () => {
+    expect(proofBoardSlides([proofGame()], now.getTime())).toHaveLength(1);
+    expect(proofBoardSlides([proofGame({ kind: 'bingo', leaderboard: [], bingo: [{ rank: 1, displayName: 'Asha K.', lines: 2, isMe: false }] })], now.getTime())).toHaveLength(1);
+    // a bingo with only points and no lines has nothing to put on the wall
+    expect(proofBoardSlides([proofGame({ kind: 'bingo' })], now.getTime())).toHaveLength(0);
+  });
+  it('leaves out drafts and empty boards', () => {
+    expect(proofBoardSlides([proofGame({ status: 'draft' }), proofGame({ leaderboard: [] })], now.getTime())).toEqual([]);
+  });
+  it('keeps an ended game’s final board for two hours only', () => {
+    const ended = proofGame({ status: 'ended', updatedAt: '2027-04-28T11:00:00Z' });
+    expect(proofBoardSlides([ended], now.getTime())).toEqual([{ kind: 'proof_board', game: ended, final: true }]);
+    expect(proofBoardSlides([ended], now.getTime() + PROOF_FINAL_MS)).toEqual([]);
   });
 });

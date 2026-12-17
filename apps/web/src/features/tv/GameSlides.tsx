@@ -1,5 +1,7 @@
 import { percentages, type LeaderRow, type QuestionResult } from '@/features/games/lib/games';
 import type { WallGame, WallQuestion } from '@/features/games/lib/wall';
+import type { ProofGame } from '@/features/games/proof-rpc';
+import type { ProofSlideData } from './lib/rotation';
 
 /** Big, read-only game views for the projector. No controls; only counts and wall-safe names. */
 
@@ -73,6 +75,49 @@ export function GameBoardView({ game, rows, final }: { game: WallGame; rows: rea
               {row.displayName}
             </span>
             <span className="font-display text-5xl tabular-nums">{row.points}</span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+/** One approved photo from a hunt or bingo that the guest shared and HQ featured. */
+export function ProofPhotoView({ proof }: { proof: ProofSlideData }) {
+  return (
+    <>
+      <p className="text-4xl text-accent">{proof.gameTitle}</p>
+      <figure className="mx-auto mt-6 max-w-4xl">
+        <img src={proof.url} alt={`${proof.name}'s photo: ${proof.prompt}`} className="mx-auto h-[52vh] w-full rounded-card object-contain" />
+        <figcaption className="mt-6">
+          <span className="font-display text-6xl leading-tight text-balance">{proof.prompt}</span>
+          <span className="mt-3 block text-4xl text-muted">{proof.name}</span>
+        </figcaption>
+      </figure>
+    </>
+  );
+}
+
+/** Hunt standings, or the bingo lines table. Wall-safe names only. */
+export function ProofBoardView({ game, final }: { game: ProofGame; final: boolean }) {
+  const bingo = game.kind === 'bingo';
+  const rows = bingo
+    ? game.bingo.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, score: r.lines, unit: r.lines === 1 ? 'line' : 'lines' }))
+    : game.leaderboard.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, score: r.points, unit: 'pts' }));
+  return (
+    <>
+      <p className="text-4xl text-accent">{game.title}</p>
+      <p className="mt-4 font-display text-7xl">{final ? 'Final standings' : bingo ? 'Bingo lines' : 'Standings'}</p>
+      <ol className="mx-auto mt-10 grid w-full max-w-4xl gap-x-16 gap-y-3 text-left">
+        {rows.map((row) => (
+          <li key={row.key} className="flex items-baseline justify-between gap-8 border-b border-line pb-2 text-4xl">
+            <span className="[overflow-wrap:anywhere]">
+              <span className="mr-5 inline-block w-14 text-right text-muted tabular-nums">{row.rank}</span>
+              {row.name}
+            </span>
+            <span className="font-display text-5xl tabular-nums">
+              {row.score} <span className="text-3xl text-muted">{row.unit}</span>
+            </span>
           </li>
         ))}
       </ol>

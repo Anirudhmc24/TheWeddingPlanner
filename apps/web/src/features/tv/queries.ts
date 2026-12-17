@@ -1,4 +1,5 @@
 import type { WallGame } from '@/features/games/lib/wall';
+import { fetchProofGames, type ProofGame } from '@/features/games/proof-rpc';
 import { fetchGameBundle } from '@/features/games/rpc';
 import { getSupabase } from '@/lib/supabase';
 import type { Database } from '@/types/database';
@@ -136,6 +137,34 @@ const PHOTO_SIGNED_SECONDS = 300;
 const REUSE_MARGIN_MS = 90_000;
 const signedCache = new Map<string, { url: string; expiresAt: number }>();
 
+/** Signs `paths` with the wall's own session, reusing a cached link until it is close to its end. */
+async function signWallPaths(paths: readonly string[]): Promise<void> {
+  const supabase = getSupabase('tv');
+  const now = Date.now();
+  const stale = paths.filter((path) => {
+    const cached = signedCache.get(path);
+    return !cached || cached.expiresAt - REUSE_MARGIN_MS <= now;
+  });
+  if (stale.length === 0) return;
+  const signed = await supabase.storage.from('event-media').createSignedUrls(stale, PHOTO_SIGNED_SECONDS);
+  if (signed.error) throw signed.error;
+  for (const item of signed.data) {
+    if (item.path && item.signedUrl && !item.error) {
+      signedCache.set(item.path, { url: item.signedUrl, expiresAt: now + PHOTO_SIGNED_SECONDS * 1000 });
+    } else if (item.path) {
+      signedCache.delete(item.path);
+    }
+  }
+}
+
+/** Paths each feed currently shows. A link is forgotten once neither feed lists it, so an unpinned or unfeatured photo stops being reachable. */
+const livePaths = { photos: new Set<string>(), proofs: new Set<string>() };
+
+function pruneSigned(feed: keyof typeof livePaths, paths: readonly string[]): void {
+  livePaths[feed] = new Set(paths);
+  for (const path of signedCache.keys()) if (!livePaths.photos.has(path) && !livePaths.proofs.has(path)) signedCache.delete(path);
+}
+
 /**
  * Approved, pinned photos of public events (the database picks them and labels them), each
  * with a short-lived signed link minted by the wall's own session. A photo whose file isn't
@@ -145,31 +174,49 @@ export async function fetchWallPhotos(): Promise<WallPhoto[]> {
   const supabase = getSupabase('tv');
   const { data, error } = await supabase.rpc('display_wall_captures', { p_limit: 30 });
   if (error) throw toError(error);
-  const now = Date.now();
-  const stale = data.filter((row) => {
-    const cached = signedCache.get(row.storage_path);
-    return !cached || cached.expiresAt - REUSE_MARGIN_MS <= now;
-  });
-  if (stale.length > 0) {
-    const signed = await supabase.storage.from('event-media').createSignedUrls(
-      stale.map((row) => row.storage_path),
-      PHOTO_SIGNED_SECONDS,
-    );
-    if (signed.error) throw signed.error;
-    for (const item of signed.data) {
-      if (item.path && item.signedUrl && !item.error) {
-        signedCache.set(item.path, { url: item.signedUrl, expiresAt: now + PHOTO_SIGNED_SECONDS * 1000 });
-      } else if (item.path) {
-        signedCache.delete(item.path);
-      }
-    }
-  }
-  const live = new Set(data.map((row) => row.storage_path));
-  for (const path of signedCache.keys()) if (!live.has(path)) signedCache.delete(path);
+  await signWallPaths(data.map((row) => row.storage_path));
+  pruneSigned('photos', data.map((row) => row.storage_path));
   return data.flatMap((row) => {
     const cached = signedCache.get(row.storage_path);
     return cached ? [{ id: row.capture_id, url: cached.url, caption: row.caption, name: row.display_name, takenAt: row.taken_at }] : [];
   });
+}
+
+export interface WallProof {
+  id: string;
+  url: string;
+  prompt: string;
+  gameTitle: string;
+  /** Wall-safe label from the database, e.g. "Priya S.". */
+  name: string;
+}
+
+/**
+ * Hunt and bingo photos that are approved, shared by the guest AND featured by HQ, in a game set
+ * to show on the wall (the database picks them). A file that isn't in storage is skipped.
+ * The wall shares one signed-link cache between photos and proofs; each feed prunes only what neither lists.
+ */
+export async function fetchWallProofs(): Promise<WallProof[]> {
+  const supabase = getSupabase('tv');
+  const { data, error } = await supabase.rpc('display_game_proofs', { p_limit: 20 });
+  if (error) throw toError(error);
+  await signWallPaths(data.map((row) => row.storage_path));
+  pruneSigned('proofs', data.map((row) => row.storage_path));
+  return data.flatMap((row) => {
+    const cached = signedCache.get(row.storage_path);
+    return cached ? [{ id: row.response_id, url: cached.url, prompt: row.prompt, gameTitle: row.game_title, name: row.display_name }] : [];
+  });
+}
+
+/** Hunt and bingo games with standings, read by the wall's own session. */
+export async function fetchWallProofGames(projectId: string): Promise<ProofGame[]> {
+  try {
+    return await fetchProofGames('tv', projectId);
+  } catch (error) {
+    throw typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+      ? toError({ message: error.message, ...('code' in error && typeof error.code === 'string' ? { code: error.code } : {}) })
+      : error;
+  }
 }
 
 /** Realtime only tells the wall to look again; RLS hides unapprovals, so the 30 s poll covers those. */

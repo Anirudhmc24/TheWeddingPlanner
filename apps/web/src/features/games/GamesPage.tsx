@@ -5,7 +5,19 @@ import { listEvents, type EventRow } from '@/features/hq-events/queries';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { useAction, useAsync } from '@/lib/useAsync';
 import { GameDetail } from './GameDetail';
-import { KIND_LABELS, PLAYABLE_KINDS, STATUS_LABELS, isPlayableKind, type PlayableKind } from './lib/games';
+import {
+  BINGO_SIZES,
+  BUILDABLE_KINDS,
+  KIND_LABELS,
+  STATUS_LABELS,
+  bingoSize,
+  isProofKind,
+  lineBonus,
+  mergeConfig,
+  validateGameForm,
+  type GameKind,
+} from './lib/games';
+import { fetchWaitingCounts } from './proof-queries';
 import { listGames, saveGame, type GameRow } from './queries';
 
 const STATUS_TONES = { draft: 'muted', live: 'ok', paused: 'warn', ended: 'muted' } as const;
@@ -14,6 +26,8 @@ export function GamesPage() {
   const { projectId, role } = useHqProject();
   const games = useAsync(() => listGames(projectId), [projectId]);
   const events = useAsync(() => listEvents(projectId), [projectId]);
+  // Waiting-proof badges are a convenience: a failed count must not hide the games list.
+  const waiting = useAsync(() => fetchWaitingCounts(projectId), [projectId]);
   const [editing, setEditing] = useState<GameRow | 'new' | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = games.data?.find((g) => g.id === selectedId) ?? null;
@@ -23,7 +37,7 @@ export function GamesPage() {
       <header className="flex items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-base font-semibold">Games</h1>
-          <p className="text-muted">Trivia and live polls for guests’ phones and the wall. Only one question is open at a time.</p>
+          <p className="text-muted">Trivia and live polls for guests’ phones and the wall (one question open at a time), plus photo scavenger hunts and bingo that you review.</p>
         </div>
         {role.canEdit ? (
           <button type="button" className={hqButtonPrimary} onClick={() => setEditing('new')}>New game</button>
@@ -60,6 +74,7 @@ export function GamesPage() {
                 <span className="min-w-0 flex-1 truncate">{game.title}</span>
                 <span className="text-muted">{game.event_id ? (events.data?.find((e) => e.id === game.event_id)?.name ?? 'One event') : 'All guests'}</span>
                 {game.show_on_wall ? <Badge tone="accent">On the wall</Badge> : null}
+                {(waiting.data?.get(game.id) ?? 0) > 0 ? <Badge tone="warn">{waiting.data?.get(game.id)} to review</Badge> : null}
                 <button type="button" className={hqButtonQuiet} onClick={() => setSelectedId(selectedId === game.id ? null : game.id)}>
                   {selectedId === game.id ? 'Close' : 'Manage'}
                 </button>
@@ -93,15 +108,25 @@ function GameEditor({ row, events, onDone, onCancel }: {
 }) {
   const { projectId } = useHqProject();
   const [title, setTitle] = useState(row?.title ?? '');
-  const [kind, setKind] = useState<PlayableKind>(row && isPlayableKind(row.kind) ? row.kind : 'trivia');
+  const [kind, setKind] = useState<GameKind>(row?.kind ?? 'trivia');
   const [eventId, setEventId] = useState(row?.event_id ?? '');
+  const [size, setSize] = useState(String(bingoSize(row?.config)));
+  const [bonus, setBonus] = useState(String(lineBonus(row?.config)));
+  const [problem, setProblem] = useState<string | null>(null);
   const [showOnWall, setShowOnWall] = useState(row?.show_on_wall ?? true);
   const { run, pending, error } = useAction();
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) return;
-    const id = await run(() => saveGame(row?.id ?? null, projectId, { title: title.trim(), kind, eventId: eventId || null, showOnWall }));
+    const check = validateGameForm({ title, kind, eventId, size, bonus });
+    if (!check.ok) {
+      setProblem(check.error);
+      return;
+    }
+    setProblem(null);
+    // An edit keeps the stored config except for what this form owns.
+    const config = mergeConfig(row?.config, check.value.config);
+    const id = await run(() => saveGame(row?.id ?? null, projectId, { title: check.value.title, kind, eventId: check.value.eventId, showOnWall, config }));
     if (id) onDone(id);
   }
 
@@ -116,14 +141,14 @@ function GameEditor({ row, events, onDone, onCancel }: {
             className={hqInput}
             value={kind}
             disabled={row !== null}
-            onChange={(e) => setKind(PLAYABLE_KINDS.find((k) => k === e.target.value) ?? 'trivia')}
+            onChange={(e) => setKind(BUILDABLE_KINDS.find((k) => k === e.target.value) ?? 'trivia')}
           >
-            {PLAYABLE_KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
+            {BUILDABLE_KINDS.map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
           </select>
         </Field>
-        <Field label="Who can play">
+        <Field label={isProofKind(kind) ? 'Celebration' : 'Who can play'}>
           <select className={hqInput} value={eventId} onChange={(e) => setEventId(e.target.value)}>
-            <option value="">All guests</option>
+            <option value="">{isProofKind(kind) ? 'Choose a celebration…' : 'All guests'}</option>
             {events.map((e) => <option key={e.id} value={e.id}>{e.is_public ? e.name : `${e.name} (invited only)`}</option>)}
           </select>
         </Field>
@@ -132,8 +157,25 @@ function GameEditor({ row, events, onDone, onCancel }: {
         <input type="checkbox" checked={showOnWall} onChange={(e) => setShowOnWall(e.target.checked)} />
         <span>Show on the TV wall (an invitation-only event’s game never appears on the wall)</span>
       </label>
-      <p className="text-muted">Scavenger hunt and bingo come later, once guests can upload photos.</p>
-      <ErrorLine message={error} />
+      {kind === 'bingo' ? (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Field label="Card size">
+            <select className={hqInput} value={size} onChange={(e) => setSize(e.target.value)}>
+              {BINGO_SIZES.map((n) => <option key={n} value={n}>{n}×{n} ({n * n} squares)</option>)}
+            </select>
+          </Field>
+          <Field label="Bonus points per line">
+            <input className={hqInput} inputMode="numeric" value={bonus} onChange={(e) => setBonus(e.target.value)} />
+          </Field>
+          <p className="self-end text-muted">Each square is a photo prompt. Only squares you approve count towards a line.</p>
+        </div>
+      ) : null}
+      {isProofKind(kind) ? (
+        <p className="text-muted">
+          Guests answer each prompt with a photo from their phone. Nothing is scored until you approve it, and a photo only reaches the wall if the guest shares it and you feature it.
+        </p>
+      ) : null}
+      <ErrorLine message={problem ?? error} />
       <div className="flex items-center gap-2">
         <button type="submit" className={hqButtonPrimary} disabled={pending || !title.trim()}>{row ? 'Save changes' : 'Create draft'}</button>
         <button type="button" className={hqButtonQuiet} onClick={onCancel}>Cancel</button>
