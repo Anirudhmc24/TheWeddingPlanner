@@ -15,17 +15,34 @@ import { randomUUID } from 'node:crypto';
 
 const env = Object.fromEntries(readFileSync(new URL('../apps/web/.env.local', import.meta.url), 'utf8')
   .split(/\r?\n/).filter((l) => l.includes('=') && !l.startsWith('#')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
-const token = process.env.INVITE_TOKEN;
-if (!token || !env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY) {
-  console.error('Set INVITE_TOKEN and make sure apps/web/.env.local has the Supabase URL and anon key.');
+
+/** Accepts a bare token, a quoted one, or a full /invite/<token> link; same shape rule as the app. */
+function normalizeToken(raw) {
+  let t = String(raw ?? '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+  const at = t.indexOf('/invite/');
+  if (at !== -1) t = t.slice(at + '/invite/'.length).split(/[/?#]/)[0] ?? '';
+  try { t = decodeURIComponent(t); } catch { /* keep as is */ }
+  return t.trim();
+}
+const token = normalizeToken(process.argv[2] ?? process.env.INVITE_TOKEN);
+if (!env.VITE_SUPABASE_URL || !env.VITE_SUPABASE_ANON_KEY) {
+  console.error('apps/web/.env.local needs VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
   process.exit(2);
 }
+if (!/^[A-Za-z0-9_-]{22,128}$/.test(token)) {
+  console.error(`No usable invite token (got ${token.length} characters after cleaning; it must be 22–128 of A–Z a–z 0–9 _ -). Pass it as INVITE_TOKEN or as the first argument.`);
+  process.exit(2);
+}
+console.log(`Project host: ${new URL(env.VITE_SUPABASE_URL).host} · token length ${token.length}`);
 const sb = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const must = (error, what) => { if (error) { console.error(`${what}: ${error.message}`); process.exit(1); } };
 
 must((await sb.auth.signInAnonymously()).error, 'anonymous sign-in');
 const claim = await sb.rpc('claim_invite', { p_token: token });
-must(claim.error, 'claim_invite');
+if (claim.error) {
+  console.error(`claim_invite: ${claim.error.message} (code ${claim.error.code ?? 'none'}). A 22023 means this project has no live invite with that token: check that .env.local points at the same project as the link, and that the link was not rotated.`);
+  process.exit(1);
+}
 const guest = claim.data?.[0];
 const status = await sb.rpc('camera_status');
 must(status.error, 'camera_status');
