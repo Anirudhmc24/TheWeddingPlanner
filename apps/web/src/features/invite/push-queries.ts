@@ -2,7 +2,7 @@ import { paths } from '@/app/paths';
 import { readPublicEnv } from '@/lib/env';
 import { getSupabase } from '@/lib/supabase';
 import { pushTarget } from '@/shared/push-target';
-import { base64UrlToBytes, pushAvailability, type PushAvailability } from './lib/push';
+import { base64UrlToBytes, pushAvailability, sameApplicationServerKey, type PushAvailability } from './lib/push';
 
 export type PushState = PushAvailability | 'on';
 
@@ -25,8 +25,12 @@ export async function loadPushState(): Promise<PushState> {
   const registration = await navigator.serviceWorker.getRegistration();
   // No service worker (dev server, or it failed to install): nothing could show a notification.
   if (!registration) return 'unsupported';
+  const key = readPublicEnv().vapidPublicKey;
   const subscription = await registration.pushManager.getSubscription();
-  if (!subscription || Notification.permission !== 'granted') return 'available';
+  // A subscription made under a different VAPID key can never receive our sends.
+  if (!key || !subscription || !sameApplicationServerKey(subscription.options.applicationServerKey, base64UrlToBytes(key)) || Notification.permission !== 'granted') {
+    return 'available';
+  }
   const { data, error } = await getSupabase('guest')
     .from('push_subscriptions')
     .select('id')
@@ -43,9 +47,13 @@ export async function enablePush(token: string): Promise<PushState> {
   const key = readPublicEnv().vapidPublicKey;
   if (!key) return 'unsupported';
   const registration = await navigator.serviceWorker.ready;
-  const subscription =
-    (await registration.pushManager.getSubscription()) ??
-    (await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(key) }));
+  const applicationServerKey = base64UrlToBytes(key);
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription && !sameApplicationServerKey(subscription.options.applicationServerKey, applicationServerKey)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
   const { endpoint, keys } = subscription.toJSON();
   const p256dh = keys?.['p256dh'];
   const auth = keys?.['auth'];

@@ -98,6 +98,14 @@ Deno.serve(async (req) => {
         failed += 1;
         const status = typeof err === 'object' && err !== null && 'statusCode' in err ? err.statusCode : null;
         if (status === 404 || status === 410) dead.push(r.endpoint);
+        // Status and the push service's reason only: never the endpoint, keys or payload.
+        const reason = typeof err === 'object' && err !== null && 'body' in err ? String(err.body).slice(0, 200) : '';
+        console.error('push-send: delivery failed', {
+          status,
+          error: err instanceof Error ? err.name : typeof err,
+          reason,
+          host: new URL(r.endpoint).hostname,
+        });
       }
     }));
   }

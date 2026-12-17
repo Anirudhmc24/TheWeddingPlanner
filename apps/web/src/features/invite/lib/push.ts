@@ -17,6 +17,16 @@ export function pushAvailability(env: PushEnvironment): PushAvailability {
   return env.permission === 'denied' ? 'denied' : 'available';
 }
 
+/**
+ * A browser subscription is tied to the VAPID key it was created with, and a push service
+ * rejects sends signed with a different one. After a key change, the old subscription must go.
+ */
+export function sameApplicationServerKey(current: ArrayBuffer | null | undefined, expected: Uint8Array): boolean {
+  if (!current) return false;
+  const bytes = new Uint8Array(current);
+  return bytes.length === expected.length && bytes.every((b, i) => b === expected[i]);
+}
+
 /** VAPID public keys are base64url; `pushManager.subscribe` wants the raw bytes. */
 export function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const base64 = value.replace(/-/g, '+').replace(/_/g, '/');

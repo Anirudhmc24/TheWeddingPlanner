@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { isAllowedEndpoint, notificationPayload } from '../../../../../../supabase/functions/push-send/payload';
 import { notificationTarget } from '@/shared/push-target';
 import { bannerFor, currentFeed, type GuestAnnouncement } from './announcements';
-import { base64UrlToBytes, pushAvailability, type PushEnvironment } from './push';
+import { base64UrlToBytes, pushAvailability, sameApplicationServerKey, type PushEnvironment } from './push';
+
+describe('sameApplicationServerKey', () => {
+  const expected = new Uint8Array([4, 1, 2, 3]);
+  it('accepts the same key', () => {
+    expect(sameApplicationServerKey(new Uint8Array([4, 1, 2, 3]).buffer, expected)).toBe(true);
+  });
+  it.each([[new Uint8Array([4, 1, 2, 9]).buffer], [new Uint8Array([4, 1, 2]).buffer], [null], [undefined]])('rejects %j', (current) => {
+    expect(sameApplicationServerKey(current, expected)).toBe(false);
+  });
+});
 
 const row = (id: string, at: string | null, kind: GuestAnnouncement['kind'] = 'info', expires: string | null = null): GuestAnnouncement => ({
   id, kind, title: id, body: null, published_at: at, expires_at: expires,
