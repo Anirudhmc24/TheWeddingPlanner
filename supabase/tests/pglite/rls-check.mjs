@@ -1019,7 +1019,7 @@ await as(DEV_E, true, async () => {
   const lb = (await db.query(`select * from game_leaderboard($1)`, [G_PUB])).rows;
   ok(lb.length === 2 && Number(lb[0].rank) === 1 && lb[0].display_name === 'Demo G.' && lb[0].is_me === true && Number(lb[0].points) === 10, 'leaderboard ranks the winner as "First L." with is_me');
   ok(lb[1].display_name === 'Demo F.' && Number(lb[1].rank) === 2 && lb[1].is_me === false && Number(lb[1].points) === 0, 'other players show a wall name, no ids');
-  ok(Object.keys(lb[0]).sort().join() === 'display_name,is_me,points,rank', 'leaderboard exposes only rank, display_name, points and is_me');
+  ok(Object.keys(lb[0]).sort().join() === 'display_name,is_me,points,rank,side', 'leaderboard exposes only rank, display_name, points, is_me and side');
   ok(await count(`select count(*) n from game_leaderboard($1)`, [G_POLL]) === 0, 'a poll has no leaderboard');
 });
 await as(DEV_F, true, async () => {
@@ -1564,7 +1564,7 @@ await as(DEV_E, true, async () => {
     'an approved proof cannot be replaced');
   const lb = (await db.query(`select * from game_leaderboard($1)`, [H_PUB])).rows;
   ok(lb.length === 1 && Number(lb[0].points) === 10, 'an approved proof scores on the hunt leaderboard');
-  ok(lb.every((r) => Object.keys(r).sort().join() === 'display_name,is_me,points,rank') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(lb)),
+  ok(lb.every((r) => Object.keys(r).sort().join() === 'display_name,is_me,points,rank,side') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(lb)),
     'the hunt leaderboard exposes no guest id');
 });
 
@@ -1685,7 +1685,7 @@ await asGuest(GUEST, async () => {
   const me = rows.find((r) => r.is_me);
   ok(rows.length === 2 && Number(me?.lines) === 2, 'a completed row and column are two lines');
   ok(rows.every((r) => Number(r.lines) === 2), 'a diagonal and an anti-diagonal are two lines (the rejected square adds none)');
-  ok(rows.every((r) => Object.keys(r).sort().join() === 'display_name,first_line_at,is_me,lines,rank') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(rows)), 'bingo lines expose no guest id');
+  ok(rows.every((r) => Object.keys(r).sort().join() === 'display_name,first_line_at,is_me,lines,rank,side') && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(rows)), 'bingo lines expose no guest id');
   const lb = (await db.query(`select * from game_leaderboard($1)`, [B_PUB])).rows;
   ok(lb.length === 2 && lb.every((r) => Number(r.points) === 60), 'bingo points are approved squares plus the line bonus (5 x 50 + 2 x 5)');
   ok((await db.query(`select * from game_bingo_lines($1)`, [H_PUB])).rows.length === 0, 'game_bingo_lines is empty for a hunt');
@@ -1739,6 +1739,241 @@ const unsafe7b = (await db.query(`select p.proname from pg_proc p join pg_namesp
 ok(unsafe7b.length === 0, 'every Phase 7b definer function pins search_path to empty');
 ok((await db.query(`select count(*)::int n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'can_upload_event_media'`)).rows[0].n === 1,
   'there is still exactly one can_upload_event_media');
+
+// =============================================================================
+// Phase 7c: Bride Side vs Groom Side (025, 026, 027)
+// =============================================================================
+const u7c = (n) => `d0000000-0000-4000-8000-0000000000${n}`;
+const H_BOTH = u7c('01'), NS1 = u7c('11'), NS2 = u7c('12'), DEV_N1 = u7c('21'), DEV_N2 = u7c('22');
+const G7B = u7c('31'), Q7B = u7c('32'), G7H = u7c('33'), QH1 = u7c('34'), QH2 = u7c('35');
+const OTHER_P = '00000000-0000-4000-8000-000000000102';
+const xr = (n) => u7c(n);
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true)`, [DEV_N1, DEV_N2]);
+await sup(`insert into households (id, project_id, name, side) values ($1, $2, 'Both families', 'both')`, [H_BOTH, P]);
+await sup(`insert into guests (id, project_id, household_id, full_name) values ($1, $3, $4, 'Neha Open'), ($2, $3, $4, 'Nikhil Open')`, [NS1, NS2, P, H_BOTH]);
+await sup(`insert into guest_sessions (auth_user_id, guest_id, project_id) values ($1, $3, $5), ($2, $4, $5)`, [DEV_N1, DEV_N2, NS1, NS2, P]);
+// the guest's own session, with row security bypassed: used to prove the TRIGGER, not just the missing policy
+const asGuestSuper = async (devUser, fn) => {
+  await db.query(`select set_config('request.jwt.claims', $1, false)`, [JSON.stringify({ sub: devUser, role: 'authenticated', is_anonymous: true })]);
+  try { return await fn(); } finally { await db.query(`select set_config('request.jwt.claims', '', false)`); }
+};
+const sideRow = async (id) => (await sup(`select side, side_chosen_at from guests where id = $1`, [id]))[0];
+const stand = async (uid, isAnon, project = P) =>
+  as(uid, isAnon, async () => Object.fromEntries((await db.query(`select * from side_standings($1)`, [project])).rows.map((r) => [r.side, r])));
+const tot = (s, side) => Number(s[side].total_points);
+
+// --- battle off: nothing to pick, nothing shown to audiences ----------------------------------------
+await as(DEV_N1, true, async () => {
+  ok(await failsWith('P0001', `select set_my_guest_side('bride')`), 'set_my_guest_side is refused while the battle is off');
+  ok((await db.query(`select * from my_game_side()`)).rows[0].can_choose === false, 'my_game_side offers no pick while the battle is off');
+});
+for (const [who, uid, isAnon] of [['viewer', VIEWER, false], ['guest', DEV_E, true], ['display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true]]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', `select set_side_battle($1, true, 'total', false)`, [P]), `${who} cannot switch the battle on`);
+  });
+}
+{
+  const g = await stand(DEV_E, true);
+  ok(g.bride && g.groom && tot(g, 'bride') === 0 && tot(g, 'groom') === 0 && g.bride.battle_on === false, 'a guest sees zeros and battle_on = false while the battle is off');
+  const t = await stand(DISPLAY_DEV, true);
+  ok(tot(t, 'bride') === 0 && tot(t, 'groom') === 0 && t.bride.finale_at === null, 'the TV sees zeros while the battle is off');
+  const lb = await as(DEV_E, true, async () => (await db.query(`select * from game_leaderboard($1)`, [G_PUB])).rows);
+  ok(lb.length > 0 && lb.every((r) => r.side === null), 'leaderboard rows carry no side while the battle is off');
+}
+await as(FAMILY, false, async () => { await db.query(`select set_side_battle($1, true, 'total', false)`, [P]); });
+ok((await sup(`select side_battle_on, side_battle_rule::text r, side_battle_finale_at from projects where id = $1`, [P]))[0].side_battle_on === true, 'an HQ editor switches the battle on');
+
+// --- picking a side: once, from an empty side only ----------------------------------------------------
+await as(DEV_N2, true, async () => {
+  const me = (await db.query(`select * from my_game_side()`)).rows[0];
+  ok(me.side === null && me.can_choose === true && me.source === null, 'a guest in a "both" household can pick');
+  ok(await failsWith('22023', `select set_my_guest_side('left')`), 'set_my_guest_side rejects an invalid side');
+  ok(await failsWith('22023', `select set_my_guest_side(null)`), 'set_my_guest_side rejects null');
+});
+await as(DEV_N1, true, async () => {
+  await db.query(`select set_my_guest_side('bride')`);
+  const me = (await db.query(`select * from my_game_side()`)).rows[0];
+  ok(me.side === 'bride' && me.source === 'guest' && me.can_choose === false, 'the pick sticks and is marked as the guest\'s own');
+  ok(await failsWith('P0001', `select set_my_guest_side('groom')`), 'a second pick is refused: the side is locked');
+  ok(await updatedRows(`update guests set side = 'groom' where id = $1`, [NS1]) === 0, 'a guest has no UPDATE on guests (side)');
+  ok(await updatedRows(`update guests set phone = '+910000000000' where id = $1`, [NS1]) === 0, 'a guest cannot update other guests columns');
+});
+await asGuestSuper(DEV_N1, async () => {
+  ok(await failsWith('42501', `update guests set side = 'groom' where id = $1`, [NS1]), 'the trigger refuses a guest changing a locked side, even past RLS');
+  ok(await failsWith('42501', `update guests set side = 'bride' where id = $1`, [NS2]), 'the trigger refuses a guest setting someone else\'s side');
+});
+ok((await sideRow(NS1)).side === 'bride', 'the locked side did not move');
+await as(DEV_E, true, async () => {
+  const me = (await db.query(`select * from my_game_side()`)).rows[0];
+  ok(me.side === 'groom' && me.source === 'household' && me.can_choose === false, 'a guest inherits the household side');
+  ok(await failsWith('P0001', `select set_my_guest_side('bride')`), 'an inherited side cannot be overridden by the guest');
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await failsWith('42501', `select set_my_guest_side('bride')`), 'a display cannot call set_my_guest_side');
+  ok(await failsWith('42501', `select * from my_game_side()`), 'a display cannot call my_game_side');
+});
+for (const [who, uid, isAnon] of [['owner', OWNER, false], ['anonymous "owner"', ROGUE, true], ['stranger', STRANGER, true]]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', `select set_my_guest_side('bride')`), `${who} cannot call set_my_guest_side`);
+  });
+}
+
+// --- HQ: override, and an unrelated save keeps the "picked by guest" mark -----------------------------
+await as(DEV_N2, true, async () => { await db.query(`select set_my_guest_side('groom')`); });
+ok((await sideRow(NS2)).side_chosen_at !== null, 'a guest pick stamps side_chosen_at');
+await as(OWNER, false, async () => {
+  await db.query(`update guests set notes = 'seated with family', side = side where id = $1`, [NS2]);
+});
+ok((await sideRow(NS2)).side_chosen_at !== null && (await sideRow(NS2)).side === 'groom', 'an HQ save that leaves side unchanged keeps side_chosen_at');
+await as(VIEWER, false, async () => {
+  ok(await updatedRows(`update guests set side = 'bride' where id = $1`, [NS2]) === 0, 'a viewer cannot change a guest side');
+});
+await as(FAMILY, false, async () => { await db.query(`update guests set side = 'bride' where id = $1`, [NS2]); });
+ok((await sideRow(NS2)).side === 'bride' && (await sideRow(NS2)).side_chosen_at === null, 'an HQ override changes the side and clears the "picked" mark');
+await as(OWNER, false, async () => { await db.query(`update guests set side = null where id = $1`, [NS2]); });
+ok((await sideRow(NS2)).side === null, 'HQ can clear a side');
+await as(DEV_N2, true, async () => { await db.query(`select set_my_guest_side('groom')`); });
+ok((await sideRow(NS2)).side === 'groom', 'a cleared guest can pick again');
+
+// --- hard-gated side rounds: trivia ---------------------------------------------------------------------
+await sup(`insert into games (id, project_id, kind, title, status, show_on_wall, side_scope) values ($1, $2, 'trivia', 'Bride side quiz', 'live', true, 'bride')`, [G7B, P]);
+await sup(`insert into game_questions (id, project_id, game_id, prompt, options, points, sort, opens_at) values ($1, $2, $3, 'Who danced first?', '["a","b"]', 7, 1, now() - interval '1 minute')`, [Q7B, P, G7B]);
+await sup(`insert into game_answer_keys (question_id, project_id, correct_option) values ($1, $2, 0)`, [Q7B, P]);
+const before = await stand(OWNER, false);
+await as(DEV_E, true, async () => {
+  ok(await count(`select count(*) n from games where id = $1`, [G7B]) === 1, 'everyone can see a side round (browse)');
+  ok(await failsWith('42501', `insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":0}')`, [P, G7B, Q7B, GUEST]), 'a groom-side guest cannot answer a bride-side round');
+});
+await as(DEV_F, true, async () => {
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, '{"option":0}')`, [P, G7B, Q7B, GUEST_B]);
+  ok(true, 'a bride-side guest answers a bride-side round');
+});
+ok(tot(await stand(OWNER, false), 'bride') === tot(before, 'bride'), 'an open trivia question does not move the standings');
+await as(FAMILY, false, async () => { await db.query(`select close_game_question($1)`, [Q7B]); });
+ok(tot(await stand(OWNER, false), 'bride') === tot(before, 'bride') + 7, 'a closed trivia question counts for its side');
+
+// --- hard-gated side rounds: proofs; HQ review and share toggles are never blocked ----------------------
+await sup(`insert into games (id, project_id, event_id, kind, title, status, show_on_wall, side_scope, config) values ($1, $2, $3, 'scavenger_hunt', 'Groom side hunt', 'live', true, 'groom', '{}')`, [G7H, P, EV]);
+await sup(`insert into game_questions (id, project_id, game_id, prompt, points, sort, opens_at) values ($1, $3, $4, 'Find the turban', 10, 1, now() - interval '1 minute'), ($2, $3, $4, 'Selfie with the band', 10, 2, now() - interval '1 minute')`, [QH1, QH2, P, G7H]);
+const ST0 = await stand(OWNER, false);
+const SX1 = xr('41'), SX2 = xr('42'), SX3 = xr('43');
+await asGuest(GUEST_B, async () => {
+  ok(await proofFails('42501', SX3, G7H, QH1, GUEST_B, rpath(EV, GUEST_B, SX3)), 'a bride-side guest cannot send a proof to a groom-side hunt');
+});
+await landProof(GUEST, G7H, QH1, SX1, EV, null);
+await landProof(GUEST, G7H, QH2, SX2, EV, 'rejected');
+ok(tot(await stand(OWNER, false), 'groom') === tot(ST0, 'groom'), 'pending and rejected proofs do not count');
+await as(OWNER, false, async () => { await db.query(`update guests set side = 'bride' where id = $1`, [GUEST]); });
+await as(OWNER, false, async () => {
+  await db.query(`update game_responses set proof_status = 'approved' where id = $1`, [SX1]);
+});
+ok((await respRow(SX1)).proof_status === 'approved' && Number((await respRow(SX1)).points_awarded) === 10, 'HQ approves a proof after moving the guest to the other side');
+await asGuest(GUEST, async () => {
+  ok(await updatedRows(`update game_responses set share_on_wall = true where id = $1`, [SX1]) === 1, 'a moved guest can still share a proof');
+  ok(await updatedRows(`update game_responses set share_on_wall = false where id = $1`, [SX1]) === 1, 'a moved guest can still turn sharing off');
+  ok(await failsWith('42501', `update game_responses set proof_path = $2, proof_bytes = 1000 where id = $1`, [SX2, rpath(EV, GUEST, SX2, 2)]), 'a moved guest cannot replace a proof in the other side\'s round');
+});
+await as(OWNER, false, async () => { await db.query(`update guests set side = null where id = $1`, [GUEST]); });
+await asGuest(GUEST, async () => {
+  ok(await updatedRows(`update game_responses set proof_path = $2, proof_bytes = 1000 where id = $1`, [SX2, rpath(EV, GUEST, SX2, 2)]) === 1, 'on the right side the same replacement goes through');
+});
+ok(tot(await stand(OWNER, false), 'groom') === tot(ST0, 'groom') + 10, 'an approved proof counts for the side the guest is on');
+
+// --- standings: scope, leaks, bingo bonus --------------------------------------------------------------
+const hq = await stand(OWNER, false);
+const gs = await stand(DEV_E, true);
+const gB = await stand(DEV_F, true);
+const tv = await stand(DISPLAY_DEV, true);
+ok(Object.keys(hq.bride).sort().join() === 'active_players,avg_points_per_player,battle_on,finale_at,side,total_points,winner_rule' && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(hq)), 'side_standings returns aggregates only, with no guest id');
+ok(hq.bride.winner_rule === 'total' && hq.bride.battle_on === true, 'standings carry the rule and the switch');
+ok(tot(hq, 'bride') - tot(gs, 'bride') === 10, 'a guest who is not invited to a private event does not see its approved proof in the totals');
+ok(tot(gB, 'bride') === tot(hq, 'bride'), 'an invited guest\'s totals match HQ');
+{
+  // expected TV totals, from raw rows and not from the visibility functions: a wall game (show_on_wall, not draft)
+  // that is global or tied to a public event; each game's per-side points come from HQ's leaderboards
+  const wallIds = (await sup(`select g.id from games g left join events e on e.id = g.event_id
+    where g.project_id = $1 and g.kind <> 'poll' and g.status <> 'draft' and g.show_on_wall and (g.event_id is null or e.is_public)`, [P])).map((r) => r.id);
+  const exp = { bride: 0, groom: 0 };
+  await as(OWNER, false, async () => {
+    for (const g of wallIds) for (const r of (await db.query(`select * from game_leaderboard($1, 20)`, [g])).rows) if (r.side) exp[r.side] += Number(r.points);
+  });
+  ok(tot(tv, 'bride') === exp.bride && tot(tv, 'groom') === exp.groom && exp.bride < tot(hq, 'bride'),
+    'the TV total is exactly the sum over wall games of public or global scope (private-event and hidden games excluded)');
+}
+{
+  const allGames = (await sup(`select id from games where project_id = $1 and kind <> 'poll'`, [P])).map((r) => r.id);
+  const sums = { bride: 0, groom: 0 };
+  await as(OWNER, false, async () => {
+    for (const g of allGames) for (const r of (await db.query(`select * from game_leaderboard($1, 20)`, [g])).rows) if (r.side) sums[r.side] += Number(r.points);
+  });
+  ok(sums.bride === tot(hq, 'bride') && sums.groom === tot(hq, 'groom'), 'side totals equal the per-game leaderboards: the bingo line bonus is counted once per guest and game');
+  const bingoMine = await as(DEV_F, true, async () => (await db.query(`select * from game_leaderboard($1)`, [B_PUB])).rows.find((r) => r.is_me));
+  ok(Number(bingoMine?.points) === 60 && bingoMine.side === 'bride', 'a bingo player scores five squares plus two lines once (60)');
+}
+ok(Number(hq.bride.active_players) >= 1 && Number(hq.bride.avg_points_per_player) === Math.round((tot(hq, 'bride') / Number(hq.bride.active_players)) * 100) / 100, 'average per player is total over active players');
+await sup(`update game_responses set points_awarded = 5 where game_id = $1`, [G_POLL]);
+{
+  const withPoll = await stand(OWNER, false);
+  ok(tot(withPoll, 'bride') === tot(hq, 'bride') && tot(withPoll, 'groom') === tot(hq, 'groom'), 'polls never score, even with points on the rows');
+}
+await sup(`update game_responses set points_awarded = 0 where game_id = $1`, [G_POLL]);
+{
+  const lb = await as(DEV_E, true, async () => (await db.query(`select * from game_leaderboard($1)`, [G_PUB])).rows);
+  ok(lb.length > 0 && lb.some((r) => r.side === 'groom') && lb.every((r) => ['bride', 'groom'].includes(r.side)), 'leaderboard rows carry a side label once the battle is on');
+  ok(Object.keys(lb[0]).sort().join() === 'display_name,is_me,points,rank,side' && !/[0-9a-f]{8}-[0-9a-f]{4}/.test(JSON.stringify(lb)), 'the labelled leaderboard still has no id or surname');
+}
+
+// --- cross-tenant and anonymous callers -----------------------------------------------------------------
+for (const [who, uid, isAnon] of [['guest', DEV_E, true], ['display', DISPLAY_DEV, true], ['client admin of another project', CLIENT, false], ['stranger', STRANGER, true], ['anonymous "owner"', ROGUE, true]]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', `select * from side_standings($1)`, [OTHER_P]), `${who} cannot read another project's standings`);
+    ok(await failsWith('42501', `select * from side_standings(null)`), `${who} cannot call side_standings with no project`);
+  });
+}
+await as(STRANGER, true, async () => { ok(await failsWith('42501', `select * from side_standings($1)`, [P]), 'an unclaimed session cannot read standings'); });
+await as(FAMILY, false, async () => {
+  ok(await failsWith('42501', `select set_side_battle($1, true, 'total', false)`, [OTHER_P]), 'an editor of one project cannot set another project\'s battle');
+});
+
+// --- finale: kept on a rule switch, cleared on off, never stale ----------------------------------------
+await as(FAMILY, false, async () => { await db.query(`select set_side_battle($1, true, 'total', true)`, [P]); });
+const fin1 = (await stand(DEV_E, true)).bride.finale_at;
+ok(fin1 !== null, 'declaring the finale stamps a time that guests can read');
+await sup(`select pg_sleep(0.05)`);
+await as(FAMILY, false, async () => { await db.query(`select set_side_battle($1, true, 'average', true)`, [P]); });
+{
+  const g2 = await stand(DEV_E, true);
+  ok(String(g2.bride.finale_at) === String(fin1) && g2.bride.winner_rule === 'average', 'switching the winner rule during the finale keeps the declared time');
+  ok(String((await stand(DISPLAY_DEV, true)).groom.finale_at) === String(fin1), 'the TV sees the same finale time');
+}
+await as(FAMILY, false, async () => { await db.query(`select set_side_battle($1, false, 'average', true)`, [P]); });
+ok((await sup(`select side_battle_finale_at from projects where id = $1`, [P]))[0].side_battle_finale_at === null, 'switching the battle off clears the finale');
+{
+  const off = await stand(DISPLAY_DEV, true);
+  ok(off.bride.finale_at === null && tot(off, 'bride') === 0 && off.bride.battle_on === false, 'audiences get zeros and no finale while the battle is off');
+  ok(tot(await stand(OWNER, false), 'bride') > 0, 'HQ still reads the real totals while the battle is off');
+}
+await as(FAMILY, false, async () => { await db.query(`select set_side_battle($1, true, 'average', false)`, [P]); });
+ok((await stand(DEV_E, true)).bride.finale_at === null, 're-enabling the battle does not bring back a stale winner banner');
+
+// --- privileges and definer hygiene --------------------------------------------------------------------
+{
+  const pv = (await db.query(`select
+    has_function_privilege('anon', 'public.side_standings(uuid)', 'execute') a,
+    has_function_privilege('anon', 'public.set_my_guest_side(text)', 'execute') b,
+    has_function_privilege('anon', 'public.my_game_side()', 'execute') c,
+    has_function_privilege('anon', 'public.set_side_battle(uuid, boolean, public.side_win_rule, boolean)', 'execute') d,
+    has_function_privilege('anon', 'public.game_bingo_lines(uuid, int)', 'execute') e,
+    has_function_privilege('authenticated', 'private.effective_guest_side(uuid)', 'execute') f,
+    has_function_privilege('authenticated', 'private.guest_side_guard()', 'execute') g`)).rows[0];
+  ok(!pv.a && !pv.b && !pv.c && !pv.d && !pv.e && !pv.f && !pv.g, 'anon cannot call the side RPCs, and clients cannot call the private side helpers');
+  const unsafe = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.prosecdef and n.nspname in ('public', 'private')
+      and p.proname in ('side_standings', 'set_my_guest_side', 'my_game_side', 'set_side_battle', 'effective_guest_side', 'guest_side_guard', 'game_response_guard', 'game_response_update_guard', 'game_leaderboard', 'game_bingo_lines')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(unsafe.length === 0, 'every Phase 7c definer function pins search_path to empty');
+  ok((await db.query(`select count(*)::int n from pg_policies where tablename = 'guests' and cmd in ('UPDATE', 'ALL') and roles::text like '%authenticated%' and qual not like '%is_project_internal%' and qual not like '%can_edit_project%'`)).rows[0].n === 0, 'no guest-facing UPDATE policy exists on guests');
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

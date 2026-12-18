@@ -843,6 +843,7 @@ export type Database = {
           kind: Database["public"]["Enums"]["game_kind"]
           project_id: string
           show_on_wall: boolean
+          side_scope: Database["public"]["Enums"]["game_side_scope"]
           status: Database["public"]["Enums"]["game_status"]
           title: string
           updated_at: string
@@ -857,6 +858,7 @@ export type Database = {
           kind: Database["public"]["Enums"]["game_kind"]
           project_id: string
           show_on_wall?: boolean
+          side_scope?: Database["public"]["Enums"]["game_side_scope"]
           status?: Database["public"]["Enums"]["game_status"]
           title: string
           updated_at?: string
@@ -870,6 +872,7 @@ export type Database = {
           kind?: Database["public"]["Enums"]["game_kind"]
           project_id?: string
           show_on_wall?: boolean
+          side_scope?: Database["public"]["Enums"]["game_side_scope"]
           status?: Database["public"]["Enums"]["game_status"]
           title?: string
           updated_at?: string
@@ -1382,6 +1385,8 @@ export type Database = {
           phone: string | null
           plus_ones_allowed: number
           project_id: string
+          side: Database["public"]["Enums"]["guest_side"] | null
+          side_chosen_at: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -1397,6 +1402,8 @@ export type Database = {
           phone?: string | null
           plus_ones_allowed?: number
           project_id: string
+          side?: Database["public"]["Enums"]["guest_side"] | null
+          side_chosen_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -1411,6 +1418,8 @@ export type Database = {
           phone?: string | null
           plus_ones_allowed?: number
           project_id?: string
+          side?: Database["public"]["Enums"]["guest_side"] | null
+          side_chosen_at?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2062,6 +2071,9 @@ export type Database = {
           kind: string
           name: string
           org_id: string
+          side_battle_finale_at: string | null
+          side_battle_on: boolean
+          side_battle_rule: Database["public"]["Enums"]["side_win_rule"]
           slug: string
           starts_on: string | null
           status: Database["public"]["Enums"]["project_status"]
@@ -2081,6 +2093,9 @@ export type Database = {
           kind?: string
           name: string
           org_id: string
+          side_battle_finale_at?: string | null
+          side_battle_on?: boolean
+          side_battle_rule?: Database["public"]["Enums"]["side_win_rule"]
           slug: string
           starts_on?: string | null
           status?: Database["public"]["Enums"]["project_status"]
@@ -2099,6 +2114,9 @@ export type Database = {
           kind?: string
           name?: string
           org_id?: string
+          side_battle_finale_at?: string | null
+          side_battle_on?: boolean
+          side_battle_rule?: Database["public"]["Enums"]["side_win_rule"]
           slug?: string
           starts_on?: string | null
           status?: Database["public"]["Enums"]["project_status"]
@@ -3375,6 +3393,7 @@ export type Database = {
           is_me: boolean
           lines: number
           rank: number
+          side: string
         }[]
       }
       game_leaderboard: {
@@ -3384,6 +3403,7 @@ export type Database = {
           is_me: boolean
           points: number
           rank: number
+          side: string
         }[]
       }
       game_question_results: {
@@ -3436,6 +3456,14 @@ export type Database = {
           uploaded: boolean
         }[]
       }
+      my_game_side: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          can_choose: boolean
+          side: string
+          source: string
+        }[]
+      }
       my_household: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3467,6 +3495,28 @@ export type Database = {
         Args: { p_auth: string; p_endpoint: string; p_p256dh: string }
         Returns: undefined
       }
+      set_my_guest_side: { Args: { p_side: string }; Returns: undefined }
+      set_side_battle: {
+        Args: {
+          p_finale: boolean
+          p_on: boolean
+          p_project: string
+          p_rule: Database["public"]["Enums"]["side_win_rule"]
+        }
+        Returns: undefined
+      }
+      side_standings: {
+        Args: { p_project: string }
+        Returns: {
+          active_players: number
+          avg_points_per_player: number
+          battle_on: boolean
+          finale_at: string
+          side: string
+          total_points: number
+          winner_rule: string
+        }[]
+      }
       withdraw_biometric_consent: {
         Args: { p_guest_id?: string }
         Returns: Json
@@ -3485,7 +3535,9 @@ export type Database = {
         | "eggetarian"
         | "other"
       game_kind: "trivia" | "poll" | "scavenger_hunt" | "bingo"
+      game_side_scope: "both" | "bride" | "groom"
       game_status: "draft" | "live" | "paused" | "ended"
+      guest_side: "bride" | "groom"
       household_side: "bride" | "groom" | "both"
       intake_source: "paste" | "upload" | "share_target"
       intake_status:
@@ -3518,6 +3570,7 @@ export type Database = {
       quotation_term_kind: "inclusion" | "exclusion" | "term"
       review_status: "pending" | "published" | "rejected" | "hidden"
       rsvp_status: "pending" | "attending" | "declined" | "maybe"
+      side_win_rule: "total" | "average"
       task_status: "todo" | "in_progress" | "blocked" | "done"
       travel_mode: "flight" | "train" | "road" | "other"
       travel_status: "requested" | "confirmed" | "not_needed"
@@ -3660,7 +3713,9 @@ export const Constants = {
       cull_status: ["keep", "soft_reject", "reject"],
       dietary_pref: ["veg", "non_veg", "jain", "vegan", "eggetarian", "other"],
       game_kind: ["trivia", "poll", "scavenger_hunt", "bingo"],
+      game_side_scope: ["both", "bride", "groom"],
       game_status: ["draft", "live", "paused", "ended"],
+      guest_side: ["bride", "groom"],
       household_side: ["bride", "groom", "both"],
       intake_source: ["paste", "upload", "share_target"],
       intake_status: [
@@ -3696,6 +3751,7 @@ export const Constants = {
       quotation_term_kind: ["inclusion", "exclusion", "term"],
       review_status: ["pending", "published", "rejected", "hidden"],
       rsvp_status: ["pending", "attending", "declined", "maybe"],
+      side_win_rule: ["total", "average"],
       task_status: ["todo", "in_progress", "blocked", "done"],
       travel_mode: ["flight", "train", "road", "other"],
       travel_status: ["requested", "confirmed", "not_needed"],
