@@ -1932,11 +1932,11 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "photos_credential_id_fkey"
-            columns: ["credential_id"]
+            foreignKeyName: "photos_credential_fk"
+            columns: ["credential_id", "project_id", "event_id"]
             isOneToOne: false
             referencedRelation: "camera_ingest_credentials"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "project_id", "event_id"]
           },
           {
             foreignKeyName: "photos_event_id_project_id_fkey"

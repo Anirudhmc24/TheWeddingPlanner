@@ -206,12 +206,15 @@ await as(GUEST_DEV, true, async () => {
 
 // --- biometrics (worker = service role → here postgres)
 const emb = (x) => `[${Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : i === 1 ? x : 0)).join(',')}]`;
-const ph = (await db.query(`insert into photos (project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb, face_count, review_status)
-  values ($1, $2, repeat('a', 64), 'g.jpg', 't.webp', 1, 'published') returning id`, [P, EV])).rows[0].id;
+const PH1 = '40000000-0000-4000-8000-0000000000a1';
+const proPaths = (id, event = EV, project = P) => [`${project}/${event}/pro/${id}/graded.jpg`, `${project}/${event}/pro/${id}/thumb.webp`];
+const ph = (await db.query(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb, face_count)
+  values ($1, $2, $3, repeat('a', 64), $4, $5, 1) returning id`, [PH1, P, EV, ...proPaths(PH1)])).rows[0].id;
+await db.query(`update photos set review_status = 'published' where id = $1`, [PH1]);   // Phase 9 does this; ingest always starts pending
 await db.query(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding) values ($1, $2, $3, '{0,0,1,1}', $4)`, [ph, P, EV, emb(0.05)]);
 ok(await count(`select count(*) n from photo_faces where expires_at = timestamptz '2027-04-28 22:00+05:30' + interval '30 days'`) === 1,
   'photo_faces.expires_at = event end + 30 days');
-ok(await fails(`insert into photos (project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,repeat('a',64),'x','y')`, [P, EV]),
+ok(await fails(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($3,$1,$2,repeat('a',64),$4,$5)`, [P, EV, '40000000-0000-4000-8000-0000000000a2', ...proPaths('40000000-0000-4000-8000-0000000000a2')]),
   'sha256 dedupe rejects camera retry');
 const consent = (await db.query(`select id from biometric_consents where guest_id = $1`, [GUEST])).rows[0].id;
 await db.query(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`, [GUEST, P, consent, emb(0)]);
@@ -2126,6 +2129,133 @@ await as(WD(1), true, async () => {
   ok((await db.query(`select * from my_guest_access()`)).rows[0].walk_in === false, 'a promoted walk-in is no longer limited');
   ok(!(await failsWith('42501', `insert into gift_pledges (project_id, guest_id, amount) values ($1, $2, 100)`, [P, WG])), 'the walk-in limits lift on promotion');
 });
+
+// --- Phase 8: camera-to-cloud ingest guards (029) --------------------------------------------------------------
+const HASH = '$argon2id$v=19$m=65536,t=3,p=4$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo';
+const OUTSIDER = '10000000-0000-4000-8000-0000000000f8';
+await db.query(`insert into auth.users (id, email) values ($1, 'outsider@example.com')`, [OUTSIDER]);
+await db.query(`insert into organization_members (org_id, user_id, role) values ($1, $2, 'owner')`, [OTHER_ORG, OUTSIDER]);
+const credSql = `insert into camera_ingest_credentials (project_id, event_id, shooter_name, username, password_hash, valid_until, lut_id)
+                 values ($1, $2, 'Shooter', $3, $4, now() + $5::interval, $6) returning id`;
+const mkCred = (event, user, hash = HASH, span = '2 days', lut = null) => db.query(credSql, [P, event, user, hash, span, lut]);
+const lutOwn = (await sup(`insert into luts (org_id, name, storage_path) values ($1, 'Warm', 'x.cube') returning id`, [ORG]))[0].id;
+const lutForeign = (await sup(`insert into luts (org_id, name, storage_path) values ($1, 'Theirs', 'y.cube') returning id`, [OTHER_ORG]))[0].id;
+
+let CRED1; let CRED2;
+await as(OWNER, false, async () => {
+  ok(await failsWith('22023', credSql, [P, EV, 'cam-bad-hash', 'plain-text-password', '2 days', null]), 'a credential needs an argon2id hash, never plaintext');
+  ok(await failsWith('22023', credSql, [P, EV, 'cam-foreign-lut', HASH, '2 days', lutForeign]), "a credential cannot use another organisation's LUT");
+  ok(await failsWith('22023', credSql, [P, EV, 'cam-too-long', HASH, '15 days', null]), 'a credential is valid for at most 14 days');
+  CRED1 = (await mkCred(EV, 'cam-main-01', HASH, '2 days', lutOwn)).rows[0].id;
+  CRED2 = (await mkCred(PRIV2, 'cam-second-02')).rows[0].id;
+  ok(true, 'owner mints credentials for two events (own-org LUT accepted)');
+  ok(await updatedRows(`update camera_ingest_credentials set shooter_name = 'Renamed' where id = $1`, [CRED1]) === 1, 'owner can rename a shooter');
+  ok(await failsWith('22023', `update camera_ingest_credentials set username = 'cam-hijack' where id = $1`, [CRED1]), 'user name is fixed after insert');
+  ok(await failsWith('22023', `update camera_ingest_credentials set password_hash = $2 where id = $1`, [CRED1, HASH + 'x']), 'password hash is fixed after insert (a new password means a new credential)');
+  ok(await failsWith('22023', `update camera_ingest_credentials set event_id = $2 where id = $1`, [CRED1, PRIV2]), 'a credential cannot be moved to another event');
+  ok(await failsWith('22023', `update camera_ingest_credentials set valid_until = now() + interval '30 days' where id = $1`, [CRED1]), 'validity cannot be stretched past 14 days');
+  ok(await failsWith('22023', `update camera_ingest_credentials set lut_id = $2 where id = $1`, [CRED1, lutForeign]), 'a LUT swap to another organisation is refused');
+  ok(await updatedRows(`update camera_ingest_credentials set revoked_at = now() where id = $1`, [CRED2]) === 1, 'owner revokes a credential');
+  ok(await failsWith('22023', `update camera_ingest_credentials set revoked_at = null where id = $1`, [CRED2]), 'a revoked credential cannot be un-revoked');
+});
+
+// photos: the worker is the service role (here: postgres). Triggers and FKs still bind it.
+const PH = (i) => `40000000-0000-4000-8000-0000000000b${i}`;
+const insPhoto = (i, sha, { event = EV, cred = null, extra = '' } = {}) => {
+  const [g, t] = proPaths(PH(i), event);
+  return sup(`insert into photos (id, project_id, event_id, credential_id, sha256_hash, storage_path_graded, storage_path_thumb ${extra ? ',' + extra.split('=')[0] : ''})
+              values ($1, $2, $3, $4, $5, $6, $7 ${extra ? ',' + extra.split('=')[1] : ''}) returning review_status, published_at, reviewed_by`,
+    [PH(i), P, event, cred, sha.repeat(64), g, t]);
+};
+const failsSup = async (code, sql, params = []) => { try { await sup(sql, params); return false; } catch (e) { return e.code === code; } };
+ok((await insPhoto(1, 'b', { cred: CRED1 }))[0].review_status === 'pending', 'an ingested photo with its own credential starts pending');
+ok(await failsSup('23503', `insert into photos (id, project_id, event_id, credential_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,$3,$4,repeat('c',64),$5,$6)`,
+  [PH(2), P, EV, CRED2, ...proPaths(PH(2), EV)]), "a photo cannot cite another event's credential (composite FK)");
+ok(await failsSup('22023', `insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,$3,repeat('d',64),'g.jpg','t.webp')`,
+  [PH(3), P, EV]), 'photo paths must follow the pro/{id}/ contract');
+ok(await failsSup('22023', `insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,$3,repeat('d',64),$4,$5)`,
+  [PH(3), P, EV, ...proPaths(PH(4))]), "a photo cannot point at another photo's objects");
+ok(await failsSup('22023', `insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,$3,repeat('d',64),$4,$5)`,
+  [PH(3), P, EV, ...proPaths(PH(3), PRIV2)]), "a photo cannot point at another event's folder");
+{
+  const [r] = await insPhoto(5, 'e', { extra: `review_status='published'` });
+  ok(r.review_status === 'pending' && r.published_at === null && r.reviewed_by === null, 'a photo cannot be inserted already published');
+}
+ok(await failsSup('22023', `update photos set sha256_hash = repeat('f',64) where id = $1`, [PH(1)]), 'sha256 is fixed after ingest');
+ok(await failsSup('22023', `update photos set storage_path_graded = $2 where id = $1`, [PH(1), proPaths(PH(5))[0]]), 'photo paths are fixed after ingest');
+ok(await failsSup('22023', `update photos set credential_id = $2 where id = $1`, [PH(5), CRED1]), 'a credential cannot be attached after the fact');
+await sup(`update photos set review_status = 'published' where id = $1`, [PH(1)]);
+ok((await sup(`select review_status from photos where id = $1`, [PH(1)]))[0].review_status === 'published', 'review fields stay editable for Phase 9');
+// deleting a credential keeps the photo and nulls only the credential link
+await sup(`delete from camera_ingest_credentials where id = $1`, [CRED2]);
+{
+  const [c] = await insPhoto(6, '6', { event: PRIV2 });
+  ok(c.review_status === 'pending', 'a photo with no credential is allowed');
+  const CRED3 = (await sup(`insert into camera_ingest_credentials (project_id, event_id, shooter_name, username, password_hash, valid_until)
+    values ($1, $2, 'Temp', 'cam-temp-03', $3, now() + interval '1 day') returning id`, [P, EV, HASH]))[0].id;
+  await sup(`insert into photos (id, project_id, event_id, credential_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1,$2,$3,$4,repeat('9',64),$5,$6)`,
+    [PH(7), P, EV, CRED3, ...proPaths(PH(7))]);
+  await sup(`delete from camera_ingest_credentials where id = $1`, [CRED3]);
+  const [row] = await sup(`select credential_id, event_id, project_id from photos where id = $1`, [PH(7)]);
+  ok(row.credential_id === null && row.event_id === EV && row.project_id === P, 'deleting a credential nulls only credential_id; the photo keeps its tenant columns');
+}
+
+// biometric retention can only shorten (no rows are written by the Phase 8 worker, but the invariant lands first)
+{
+  const [f] = await sup(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding, expires_at)
+    values ($1, $2, $3, '{0,0,1,1}', $4, now() + interval '5 years') returning event_id, expires_at`, [PH(1), P, PRIV2, emb(0.3)]);
+  const want = (await sup(`select private.biometric_expiry($1, $2) e`, [P, EV]))[0].e;
+  ok(f.event_id === EV, 'photo_faces.event_id is taken from the photo, not the caller');
+  ok(new Date(f.expires_at).getTime() === new Date(want).getTime(), 'photo_faces.expires_at cannot be extended past event end + 30 days');
+  const [g] = await sup(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding, expires_at)
+    values ($1, $2, $3, '{0,0,1,1}', $4, now() + interval '1 day') returning expires_at`, [PH(1), P, EV, emb(0.4)]);
+  ok(new Date(g.expires_at).getTime() < new Date(want).getTime(), 'a shorter expiry is still honoured');
+}
+
+// who can see what
+const readCount = async (table) => count(`select count(*) n from ${table}`);
+for (const [who, uid, anon, photos, creds] of [
+  ['owner', OWNER, false, true, true], ['viewer', VIEWER, false, true, false], ['family', FAMILY, false, true, false],
+  ['client_admin', CLIENT, false, true, false],
+  ['anonymous "owner"', ROGUE, true, false, false], ['invited guest', DEV_A, true, false, false],
+  ['uninvited guest', DEV_E, true, false, false], ['walk-in', WD(3), true, false, false], ['TV display', DISPLAY_DEV, true, false, false],
+  ['owner of another organisation', OUTSIDER, false, false, false], ['stranger', STRANGER, true, false, false],
+]) {
+  await as(uid, anon, async () => {
+    ok((await readCount('photos') > 0) === photos, `${who} ${photos ? 'reads' : 'cannot read'} ingested photos`);
+    ok((await readCount('camera_ingest_credentials') > 0) === creds, `${who} ${creds ? 'reads' : 'cannot read'} camera credentials`);
+    const proPath = proPaths(PH(1))[0];
+    const seen = (await db.query(`select private.can_read_event_media($1) v`, [proPath])).rows[0].v;
+    ok(seen === photos, `${who} ${photos ? 'can' : 'cannot'} open a pro photo object`);
+    if (who !== 'owner') {
+      ok(await fails(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($3,$1,$2,repeat('7',64),$4,$5)`,
+        [P, EV, PH(8), ...proPaths(PH(8))]), `${who} cannot insert photos`);
+      ok(await updatedRows(`update photos set review_status = 'hidden'`) === 0, `${who} cannot change a photo's review status`);
+      ok(await fails(credSql, [P, EV, 'cam-nope-04', HASH, '1 day', null]), `${who} cannot mint camera credentials`);
+      ok(await updatedRows(`update camera_ingest_credentials set revoked_at = now()`) === 0, `${who} cannot revoke credentials`);
+    }
+  });
+}
+await as(OWNER, false, async () => {
+  ok(await updatedRows(`update photos set review_status = 'hidden' where id = $1`, [PH(5)]) === 1, 'internal staff change review status (Phase 9 path)');
+});
+
+// grants and definer hygiene
+{
+  const pv = (await db.query(`select
+    has_table_privilege('anon', 'public.photos', 'select') a, has_table_privilege('anon', 'public.camera_ingest_credentials', 'select') b,
+    has_table_privilege('anon', 'public.photos', 'insert') c, has_table_privilege('anon', 'public.camera_ingest_credentials', 'insert') d,
+    has_function_privilege('anon', 'private.photo_ingest_guard()', 'execute') e, has_function_privilege('authenticated', 'private.photo_ingest_guard()', 'execute') f,
+    has_function_privilege('anon', 'private.camera_credential_guard()', 'execute') g, has_function_privilege('authenticated', 'private.camera_credential_guard()', 'execute') h,
+    has_table_privilege('authenticated', 'public.photo_faces', 'select') i, has_table_privilege('authenticated', 'public.guest_face_enrollments', 'select') j`)).rows[0];
+  ok(!pv.a && !pv.b && !pv.c && !pv.d, 'the bare anon role has no privilege on photos or camera credentials');
+  ok(!pv.e && !pv.f && !pv.g && !pv.h, 'the ingest guard functions are not executable by clients');
+  ok(!pv.i && !pv.j, 'still no client privilege on photo_faces or guest_face_enrollments');
+  const unsafe = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'private' and p.proname in ('photo_ingest_guard', 'camera_credential_guard', 'photo_faces_defaults')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(unsafe.length === 0, 'every Phase 8 function pins search_path to empty');
+}
 
 // --- privileges and definer hygiene -----------------------------------------------------------------------------
 {
