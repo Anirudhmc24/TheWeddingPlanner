@@ -31,6 +31,7 @@ const JoinPage = lazy(() => import('@/features/invite/JoinPage'));
 const AnnouncementsPage = lazy(() => import('@/features/announcements/AnnouncementsPage'));
 const GamesPage = lazy(() => import('@/features/games/GamesPage'));
 const WallPage = lazy(() => import('@/features/wall/WallPage'));
+const PhotosPage = lazy(() => import('@/features/photos/PhotosPage'));
 const EventsPage = lazy(() => import('@/features/hq-events/EventsPage'));
 const GuestsPage = lazy(() => import('@/features/hq-guests/GuestsPage'));
 const RsvpBoardPage = lazy(() => import('@/features/hq-guests/RsvpBoardPage'));
@@ -90,6 +91,8 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><GamesPage /></Page>;
     case 'wall':
       return <Page><WallPage /></Page>;
+    case 'photos':
+      return <Page><PhotosPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }
