@@ -41,3 +41,20 @@ describe('invite tabs', () => {
     expect(sectionFromPathname('/invite/abc/nonsense')).toBe('home');
   });
 });
+
+describe('walk-in tabs', () => {
+  it('shows only Games, Camera and Wishes, each at most nine characters', async () => {
+    const { WALK_IN_TABS, tabsFor } = await import('./tabs');
+    expect(WALK_IN_TABS.map((tab) => tab.label)).toEqual(['Games', 'Camera', 'Wishes']);
+    expect(tabsFor(true)).toBe(WALK_IN_TABS);
+    expect(tabsFor(false)).toBe(INVITE_TABS);
+    expect(WALK_IN_TABS.find((tab) => tab.id === 'wishes')?.section).toBe('wishes');
+  });
+
+  it('finds the active walk-in tab from a section', async () => {
+    const { WALK_IN_TABS } = await import('./tabs');
+    expect(tabForSection('games', WALK_IN_TABS)).toBe('games');
+    expect(tabForSection('wishes', WALK_IN_TABS)).toBe('wishes');
+    expect(tabForSection('camera', WALK_IN_TABS)).toBe('camera');
+  });
+});

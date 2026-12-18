@@ -43,6 +43,29 @@ export async function claimInvite(token: string): Promise<InviteClaim> {
   };
 }
 
+/** Joins with the venue code. The personal invite token comes back once; keep it only in the URL and the device. */
+export async function joinAsWalkIn(code: string, first: string, initial: string): Promise<string> {
+  const { data, error } = await getSupabase('guest').rpc('join_as_walk_in', {
+    p_code: code,
+    p_first: first,
+    p_initial: initial,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export interface GuestAccess {
+  walkIn: boolean;
+}
+
+/** Whether this guest joined with the venue code (and so sees Games, Camera and Wishes only). */
+export async function fetchGuestAccess(): Promise<GuestAccess> {
+  const { data, error } = await getSupabase('guest').rpc('my_guest_access');
+  if (error) throw error;
+  const row = data[0];
+  return { walkIn: row?.walk_in === true };
+}
+
 export async function fetchGuestProject(projectId: string): Promise<GuestProject> {
   const { data, error } = await getSupabase('guest')
     .from('projects')

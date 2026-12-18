@@ -99,6 +99,8 @@ export const paths = {
     section === 'home'
       ? `/invite/${encodeURIComponent(token)}`
       : `/invite/${encodeURIComponent(token)}/${section}`,
+  /** The venue QR: a walk-in joins here with the project's join code. */
+  join: (code: string) => `/join/${encodeURIComponent(code)}`,
   tv: (projectSlug: string, displayKey?: string) =>
     `/e/${encodeURIComponent(projectSlug)}/tv${displayKey ? `?k=${encodeURIComponent(displayKey)}` : ''}`,
 } as const;

@@ -18,6 +18,7 @@ import {
   importGuests,
   issueInviteToken,
   loadGuestBook,
+  promoteWalkIn,
   setInvited,
   updateGuest,
   updateHousehold,
@@ -26,6 +27,7 @@ import {
   type HouseholdRow,
 } from './queries';
 import { TravelRequests } from './TravelRequests';
+import { WalkInJoin } from './WalkInJoin';
 
 type Side = NonNullable<HouseholdRow['side']>;
 const SIDES: readonly Side[] = ['bride', 'groom', 'both'];
@@ -158,6 +160,8 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
         <span className="ml-1">(a guest’s own side, else their household’s when it is bride or groom)</span>
       </p>
 
+      <WalkInJoin projectId={projectId} editable={editable} walkInCount={book.guests.filter((g) => g.self_joined_at !== null).length} />
+
       {links.length > 0 ? <IssuedLinks links={links} book={book} events={events} onClose={() => setLinks([])} /> : null}
 
       {editing ? (
@@ -205,7 +209,12 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
                 <td className="px-2">
                   {editable ? <input type="checkbox" aria-label={`Select ${guest.full_name}`} checked={selected.has(guest.id)} onChange={() => toggle(guest.id)} /> : null}
                 </td>
-                <td className="pr-3">{guest.full_name}</td>
+                <td className="pr-3">
+                  {guest.full_name}
+                  {guest.self_joined_at !== null ? (
+                    <span className="ml-1 rounded-card border border-line px-1 text-xs text-muted" title="Joined with the venue code: Games, Camera and Wishes only">Walk-in</span>
+                  ) : null}
+                </td>
                 <td className="pr-3 text-muted">{guest.household_id ? (households.get(guest.household_id)?.name ?? '—') : '—'}</td>
                 <td className="pr-3">
                   <BattleSideCell
@@ -244,6 +253,17 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
                   );
                 })}
                 <td className="pr-2 text-right">
+                  {editable && guest.self_joined_at !== null ? (
+                    <button
+                      type="button"
+                      className="mr-2 text-accent hover:underline"
+                      disabled={pending}
+                      title="Gives them the full guest portal (RSVP, gifts, photos)"
+                      onClick={() => void run(async () => { await promoteWalkIn(guest.id); reload(); })}
+                    >
+                      Make full guest
+                    </button>
+                  ) : null}
                   {editable ? <button type="button" className="text-accent hover:underline" onClick={() => setEditing(guest)}>Edit</button> : null}
                 </td>
               </tr>

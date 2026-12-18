@@ -26,6 +26,7 @@ const BudgetPage = lazy(() => import('@/features/budget/BudgetPage'));
 const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
 const DecisionsPage = lazy(() => import('@/features/decisions/DecisionsPage'));
 const IntakePage = lazy(() => import('@/features/intake/IntakePage'));
+const JoinPage = lazy(() => import('@/features/invite/JoinPage'));
 
 const AnnouncementsPage = lazy(() => import('@/features/announcements/AnnouncementsPage'));
 const GamesPage = lazy(() => import('@/features/games/GamesPage'));
@@ -186,6 +187,11 @@ export const router = createBrowserRouter([
         ],
       },
     ],
+  },
+  {
+    path: '/join/:code',
+    element: <InviteRoot />,
+    children: [{ index: true, element: <Page><JoinPage /></Page> }],
   },
   { path: '/e/:projectSlug/tv', element: <TvLayout /> },
   { path: '*', element: <RouteShell title="Not found" phase="—" /> },

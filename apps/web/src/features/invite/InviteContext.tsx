@@ -7,6 +7,8 @@ export interface InviteValue {
   claim: InviteClaim;
   project: GuestProject;
   brand: BrandConfig;
+  /** Joined with the venue code: Games, Camera and Wishes only. */
+  walkIn: boolean;
 }
 
 export const InviteContext = createContext<InviteValue | null>(null);

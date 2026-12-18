@@ -184,3 +184,40 @@ export function subscribeToRsvps(projectId: string, onChange: () => void): () =>
     void supabase.removeChannel(channel);
   };
 }
+
+export type JoinSettings = Pick<Tables<'project_join_links'>, 'enabled' | 'max_walk_ins' | 'rotated_at'>;
+
+/** The hash column is never selected (and the database would refuse it). */
+export async function fetchJoinSettings(projectId: string): Promise<JoinSettings | null> {
+  const { data, error } = await getSupabase('hq')
+    .from('project_join_links')
+    .select('enabled, max_walk_ins, rotated_at')
+    .eq('project_id', projectId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Switches walk-in joining on or off, sets the cap, and (first use or `rotate`) mints a new code.
+ * The code comes back exactly once, only when one was minted; it is never persisted client-side.
+ */
+export async function setWalkInJoin(
+  projectId: string,
+  settings: { enabled: boolean; cap: number; rotate: boolean },
+): Promise<string | null> {
+  const { data, error } = await getSupabase('hq').rpc('set_walk_in_join', {
+    p_project: projectId,
+    p_enabled: settings.enabled,
+    p_cap: settings.cap,
+    p_rotate: settings.rotate,
+  });
+  if (error) throw error;
+  return data;
+}
+
+/** Turns a walk-in into a full guest (RSVP, gifts and the rest). Only HQ editors can write this. */
+export async function promoteWalkIn(guestId: string): Promise<void> {
+  const { error } = await getSupabase('hq').from('guests').update({ self_joined_at: null }).eq('id', guestId);
+  if (error) throw error;
+}

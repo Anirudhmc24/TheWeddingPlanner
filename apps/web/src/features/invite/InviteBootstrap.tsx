@@ -5,7 +5,8 @@ import { parseBrandConfig } from '@/lib/brand';
 import { InviteContext, type InviteValue } from './InviteContext';
 import { InviteNotice } from './InviteNotice';
 import { classifyClaimError } from './lib/claim';
-import { claimInvite, ensureAnonymousSession, fetchGuestProject } from './queries';
+import { forgetWalkInToken } from './lib/walk-in-store';
+import { claimInvite, ensureAnonymousSession, fetchGuestAccess, fetchGuestProject } from './queries';
 
 type State =
   | { status: 'loading' }
@@ -35,14 +36,17 @@ export function InviteBootstrap() {
     (async () => {
       await ensureAnonymousSession();
       const claim = await claimInvite(token);
-      const project = await fetchGuestProject(claim.projectId);
-      return { token, claim, project, brand: parseBrandConfig(project.brand_config) } satisfies InviteValue;
+      const [project, access] = await Promise.all([fetchGuestProject(claim.projectId), fetchGuestAccess()]);
+      return { token, claim, project, brand: parseBrandConfig(project.brand_config), walkIn: access.walkIn } satisfies InviteValue;
     })()
       .then((value) => {
         if (active) setState({ status: 'ready', value });
       })
       .catch((error: unknown) => {
-        if (active) setState({ status: classifyClaimError(error) });
+        const failure = classifyClaimError(error);
+        // A walk-in whose link was revoked must be able to scan the venue code again.
+        if (failure === 'invalid') forgetWalkInToken();
+        if (active) setState({ status: failure });
       });
     return () => {
       active = false;

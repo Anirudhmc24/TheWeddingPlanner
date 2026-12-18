@@ -1,7 +1,8 @@
-import { Link, Outlet, useLocation } from 'react-router';
+import { Link, Navigate, Outlet, useLocation } from 'react-router';
 import { AnnouncementSlot, LiveAnnouncementsProvider } from '@/features/invite/LiveAnnouncements';
 import { useInvite } from '@/features/invite/InviteContext';
-import { INVITE_TABS, sectionFromPathname, tabForSection } from '@/features/invite/lib/tabs';
+import { sectionAllowed } from '@/features/invite/lib/join';
+import { sectionFromPathname, tabForSection, tabsFor } from '@/features/invite/lib/tabs';
 import { TabIcon } from '@/features/invite/TabIcons';
 import { monogramFor } from '@/lib/brand';
 import { formatDateRange } from '@/lib/dates';
@@ -12,11 +13,16 @@ import { paths } from '../paths';
  * project come from InviteBootstrap. All color, type and radius come from tokens.
  */
 export function InviteLayout() {
-  const { token, project, brand } = useInvite();
+  const { token, project, brand, walkIn } = useInvite();
   const { pathname } = useLocation();
-  const activeTab = tabForSection(sectionFromPathname(pathname));
+  const section = sectionFromPathname(pathname);
+  const tabs = tabsFor(walkIn);
+  const activeTab = tabForSection(section, tabs);
   const names = brand.coupleNames ?? project.name;
   const dates = formatDateRange(project.starts_on, project.ends_on);
+
+  // A walk-in's other sections are closed on the server too; send them somewhere that works.
+  if (!sectionAllowed(section, walkIn)) return <Navigate to={paths.invite(token, 'games')} replace />;
 
   return (
     <LiveAnnouncementsProvider projectId={project.id}>
@@ -43,8 +49,8 @@ export function InviteLayout() {
         aria-label="Invitation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]"
       >
-        <ul className="mx-auto grid max-w-xl grid-cols-5">
-          {INVITE_TABS.map((tab) => {
+        <ul className={`mx-auto grid max-w-xl ${walkIn ? 'grid-cols-3' : 'grid-cols-5'}`}>
+          {tabs.map((tab) => {
             const active = tab.id === activeTab;
             return (
               <li key={tab.id}>

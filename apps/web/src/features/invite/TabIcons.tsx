@@ -11,6 +11,8 @@ const PATHS: Record<InviteTabId, string> = {
   photos: 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01',
   // gift
   gifts: 'M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1-3-5-3.5-5-1.5S10 7 12 7Zm0 0c1-3 5-3.5 5-1.5S14 7 12 7Z',
+  // gift, for the walk-in's wishes tab
+  wishes: 'M4 10h16v10H4zM3 7h18v3H3zM12 7v13M12 7c-1-3-5-3.5-5-1.5S10 7 12 7Zm0 0c1-3 5-3.5 5-1.5S14 7 12 7Z',
 };
 
 /** Decorative: the tab label carries the meaning. */
