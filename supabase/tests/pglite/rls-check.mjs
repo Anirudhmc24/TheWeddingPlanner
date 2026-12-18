@@ -1975,5 +1975,177 @@ ok((await stand(DEV_E, true)).bride.finale_at === null, 're-enabling the battle 
   ok((await db.query(`select count(*)::int n from pg_policies where tablename = 'guests' and cmd in ('UPDATE', 'ALL') and roles::text like '%authenticated%' and qual not like '%is_project_internal%' and qual not like '%can_edit_project%'`)).rows[0].n === 0, 'no guest-facing UPDATE policy exists on guests');
 }
 
+// =============================================================================
+// Phase 7d: walk-in join (028)
+// =============================================================================
+const w7 = (n) => `e0000000-0000-4000-8000-0000000000${n}`;
+const WD = (i) => `e1000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;   // walk-in devices
+const G7D = w7('31'), Q7D = w7('32'), CAPW = w7('51');
+const ANSW = (n) => JSON.stringify({ option: n });
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true), ($3, true), ($4, true), ($5, true)`, [WD(1), WD(2), WD(3), WD(4), WD(5)]);
+const joinAs = (dev, code, first = 'Asha', initial = 'K') =>
+  as(dev, true, async () => (await db.query(`select join_as_walk_in($1, $2, $3) t`, [code, first, initial])).rows[0].t);
+const joinFails = (dev, code, first, initial, errcode) =>
+  as(dev, true, () => failsWith(errcode, `select join_as_walk_in($1, $2, $3)`, [code, first, initial]));
+
+// --- the join code: HQ editors only -----------------------------------------------------------------------
+for (const [who, uid, isAnon] of [['viewer', VIEWER, false], ['guest', DEV_E, true], ['display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true]]) {
+  await as(uid, isAnon, async () => {
+    ok(await failsWith('42501', `select set_walk_in_join($1, true, 10, false)`, [P]), `${who} cannot manage the join code`);
+  });
+}
+await as(FAMILY, false, async () => {
+  ok(await failsWith('42501', `select set_walk_in_join($1, true, 10, false)`, [OTHER_P]), 'an editor of one project cannot manage another project\'s join code');
+  ok(await failsWith('22023', `select set_walk_in_join($1, true, 501, false)`, [P]), 'a cap above 500 is rejected');
+  ok(await failsWith('22023', `select set_walk_in_join($1, true, -1, false)`, [P]), 'a negative cap is rejected');
+});
+let CODE1 = null;
+await as(FAMILY, false, async () => {
+  CODE1 = (await db.query(`select set_walk_in_join($1, false, 2, false) c`, [P])).rows[0].c;
+  ok(typeof CODE1 === 'string' && CODE1.length >= 40, 'the first call mints a code (returned once)');
+  ok((await db.query(`select set_walk_in_join($1, false, 2, false) c`, [P])).rows[0].c === null, 'a later call without rotate returns no code');
+  const row = (await db.query(`select project_id, enabled, max_walk_ins from project_join_links`)).rows;
+  ok(row.length === 1 && row[0].enabled === false && row[0].max_walk_ins === 2, 'HQ reads the join settings');
+  ok(await fails(`select code_hash from project_join_links`), 'the hash column is not readable by HQ clients');
+  ok(await fails(`update project_join_links set enabled = true`), 'HQ clients cannot write the table directly');
+});
+ok((await sup(`select encode(code_hash, 'hex') h from project_join_links`))[0].h !== Buffer.from(CODE1).toString('hex'), 'the code is stored as a hash, not as written');
+await as(VIEWER, false, async () => { ok(await count(`select count(*) n from project_join_links`) === 1, 'a viewer reads the join settings'); });
+await as(DEV_E, true, async () => { ok(await count(`select count(*) n from project_join_links`) === 0, 'a guest cannot read the join table'); });
+await as(DISPLAY_DEV, true, async () => { ok(await count(`select count(*) n from project_join_links`) === 0, 'a display cannot read the join table'); });
+
+// --- joining ------------------------------------------------------------------------------------------------
+ok(await joinFails(WD(1), CODE1, 'Asha', 'K', '22023'), 'a switched-off join link is refused');
+await as(FAMILY, false, async () => { await db.query(`select set_walk_in_join($1, true, 2, false)`, [P]); });
+ok(await joinFails(WD(1), 'x'.repeat(43), 'Asha', 'K', '22023'), 'a wrong code is refused (same message as off)');
+ok(await joinFails(WD(1), 'short', 'Asha', 'K', '22023'), 'a malformed code is refused');
+for (const [first, initial, why] of [['', 'K', 'an empty first name'], ['Asha', '', 'a missing initial'], ['Asha', 'Kp', 'a two-letter initial'], ['As1ha', 'K', 'digits in the name'],
+  ['<b>Asha', 'K', 'markup in the name'], ['A'.repeat(31), 'K', 'a 31-character name'], ['Asha', '7', 'a digit initial'], ['Asha', ' ', 'a blank initial'], [null, 'K', 'a null name']]) {
+  ok(await joinFails(WD(1), CODE1, first, initial, '22023'), `a walk-in cannot join with ${why}`);
+}
+ok(await count(`select count(*) n from guests where self_joined_at is not null`) === 0, 'refused joins create no guest');
+await as(FAMILY, false, async () => { ok(await failsWith('42501', `select join_as_walk_in($1, 'Asha', 'K')`, [CODE1]), 'an HQ session cannot join as a walk-in'); });
+await as(DEV_N1, true, async () => { ok(await failsWith('P0001', `select join_as_walk_in($1, 'Asha', 'K')`, [CODE1]), 'a device that is already a guest cannot join'); });
+ok(await fails(`select join_as_walk_in($1, 'Asha', 'K')`, [CODE1]), 'with no session at all joining fails');
+{
+  const anonRole = await fails(`set role anon; select join_as_walk_in('${CODE1}', 'Asha', 'K')`);
+  await db.exec(`reset role`);
+  ok(anonRole, 'the anon role cannot call join_as_walk_in');
+}
+
+const TOK1 = await joinAs(WD(1), CODE1, 'asha', 'k');
+ok(typeof TOK1 === 'string' && TOK1.length >= 40, 'joining returns a personal invite token');
+{
+  const g = (await sup(`select id, full_name, household_id, self_joined_at, side from guests where self_joined_at is not null`))[0];
+  ok(g && g.full_name === 'asha K' && g.household_id === null && g.side === null, 'the walk-in is a household-less guest named "first INITIAL"');
+  ok(await count(`select count(*) n from guest_sessions where auth_user_id = $1 and guest_id = $2 and revoked_at is null`, [WD(1), g.id]) === 1, 'the joining device holds a guest session');
+  ok(await count(`select count(*) n from guest_invites where guest_id = $1 and token_hash = sha256(convert_to($2, 'UTF8')) and revoked_at is null`, [g.id, TOK1]) === 1, 'the token is stored only as sha256');
+  const wn = (await sup(`select private.wall_name(full_name) n from guests where id = $1`, [g.id]))[0].n;
+  ok(wn === 'asha K.', 'the wall shows the walk-in as "First K."');
+}
+await as(WD(1), true, async () => {
+  ok((await db.query(`select * from my_guest_access()`)).rows[0].walk_in === true, 'my_guest_access reports walk_in = true');
+  ok(await failsWith('P0001', `select join_as_walk_in($1, 'Again', 'Z')`, [CODE1]), 'a walk-in device cannot join twice');
+});
+await as(DEV_N1, true, async () => { ok((await db.query(`select * from my_guest_access()`)).rows[0].walk_in === false, 'a listed guest is not a walk-in'); });
+await as(FAMILY, false, async () => { ok(await failsWith('42501', `select * from my_guest_access()`), 'my_guest_access is for guest sessions only'); });
+await as(WD(2), true, async () => {
+  const claim = (await db.query(`select * from claim_invite($1)`, [TOK1])).rows[0];
+  ok(claim && claim.project_id === P, 'the walk-in token works on a second device through claim_invite');
+});
+await as(WD(2), true, async () => { await db.query(`update guest_sessions set revoked_at = now() where auth_user_id = $1`, [WD(2)]).catch(() => {}); });
+await sup(`update guest_sessions set revoked_at = now() where auth_user_id = $1`, [WD(2)]);
+
+// --- what a walk-in may and may not do ----------------------------------------------------------------------
+const WG = (await sup(`select id from guests where self_joined_at is not null`))[0].id;
+await sup(`insert into games (id, project_id, kind, title, status, show_on_wall) values ($1, $2, 'trivia', 'Open quiz', 'live', true)`, [G7D, P]);
+await sup(`insert into game_questions (id, project_id, game_id, prompt, options, points, sort, opens_at) values ($1, $2, $3, 'Who cut the cake?', '["a","b"]', 5, 1, now() - interval '1 minute')`, [Q7D, P, G7D]);
+await as(WD(1), true, async () => {
+  ok(await count(`select count(*) n from games where id = $1`, [G7D]) === 1, 'a walk-in sees a global game');
+  await db.query(`insert into game_responses (project_id, game_id, question_id, guest_id, answer) values ($1, $2, $3, $4, $5)`, [P, G7D, Q7D, WG, ANSW(0)]);
+  ok((await sup(`select count(*)::int n from game_responses where guest_id = $1`, [WG]))[0].n === 1, 'a walk-in can answer a game');
+  await db.query(`insert into guest_wishes (project_id, guest_id, body, show_on_wall) values ($1, $2, 'Congratulations!', true)`, [P, WG]);
+  const wish = (await db.query(`select wall_status from guest_wishes where guest_id = $1`, [WG])).rows[0];
+  ok(wish && wish.wall_status === 'pending', 'a walk-in can leave a wish, and it still waits for HQ before the wall');
+  await db.query(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($5, $1, $2, $3, $4, 1000)`, [P, EV, WG, capPath(EV, WG, CAPW), CAPW]);
+  ok(await count(`select count(*) n from guest_captures where guest_id = $1`, [WG]) === 1, 'a walk-in can use the camera on a public event');
+  ok(await failsWith('42501', `insert into rsvps (project_id, event_id, guest_id, status) values ($1, $2, $3, 'attending')`, [P, EV, WG]), 'a walk-in cannot RSVP');
+  ok(await failsWith('42501', `insert into gift_pledges (project_id, guest_id, amount) values ($1, $2, 100)`, [P, WG]), 'a walk-in cannot pledge a gift');
+  ok(await failsWith('42501', `insert into guest_travel (project_id, guest_id) values ($1, $2)`, [P, WG]), 'a walk-in cannot add travel details');
+  ok(await failsWith('42501', `insert into biometric_consents (project_id, guest_id) values ($1, $2)`, [P, WG]), 'a walk-in cannot give biometric consent');
+});
+{
+  const fixed = (await db.query(`select count(*)::int n from pg_policies where policyname = 'walk_in_block_insert' and permissive = 'RESTRICTIVE'`)).rows[0].n;
+  const upd = (await db.query(`select count(*)::int n from pg_policies where policyname = 'walk_in_block_update' and permissive = 'RESTRICTIVE'`)).rows[0].n;
+  ok(fixed === 4 && upd === 4, 'the four guest-writable tables each carry restrictive insert and update blocks');
+}
+
+// --- a walk-in on a side ---------------------------------------------------------------------------------------
+await as(WD(1), true, async () => {
+  const me = (await db.query(`select * from my_game_side()`)).rows[0];
+  ok(me.side === null && me.can_choose === true, 'a walk-in has no inherited side and may pick (battle on)');
+  await db.query(`select set_my_guest_side('groom')`);
+  ok((await db.query(`select * from my_game_side()`)).rows[0].side === 'groom', 'a walk-in picks a side once');
+});
+
+// --- the door is bounded ------------------------------------------------------------------------------------------
+await joinAs(WD(3), CODE1, 'Bala', 'M');
+ok(await joinFails(WD(4), CODE1, 'Chitra', 'N', 'P0001'), 'joining stops at the HQ cap (2)');
+ok(await count(`select count(*) n from guests where self_joined_at is not null`) === 2, 'the cap holds: exactly two walk-ins');
+await as(FAMILY, false, async () => { await db.query(`select set_walk_in_join($1, true, 500, false)`, [P]); });
+const TOK4 = await joinAs(WD(4), CODE1, 'Chitra', 'N');
+ok(typeof TOK4 === 'string', 'raising the cap lets the next person in');
+
+// the 10-per-minute throttle
+for (let i = 0; i < 7; i++) {
+  const dev = `e2000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;
+  await db.query(`insert into auth.users (id, is_anonymous) values ($1, true)`, [dev]);
+  await joinAs(dev, CODE1, 'Bulk', 'Z');
+}
+ok(await count(`select count(*) n from guests where self_joined_at > now() - interval '1 minute'`) === 10, 'ten people joined inside a minute');
+ok(await joinFails(WD(5), CODE1, 'Late', 'L', 'P0001'), 'the eleventh join in a minute is throttled');
+
+// --- rotate, switch off, promote --------------------------------------------------------------------------------
+let CODE2 = null;
+await as(FAMILY, false, async () => { CODE2 = (await db.query(`select set_walk_in_join($1, true, 500, true) c`, [P])).rows[0].c; });
+ok(CODE2 && CODE2 !== CODE1, 'rotating mints a different code');
+ok(await joinFails(WD(5), CODE1, 'Late', 'L', '22023'), 'the old code stops working after a rotate');
+await as(WD(2), true, async () => {
+  ok((await db.query(`select * from claim_invite($1)`, [TOK1])).rows.length === 1, 'a rotate does not sign existing walk-ins out (their token still works)');
+});
+await sup(`update guest_sessions set revoked_at = now() where auth_user_id = $1`, [WD(2)]);
+await as(FAMILY, false, async () => { await db.query(`select set_walk_in_join($1, false, 500, false)`, [P]); });
+ok(await joinFails(WD(5), CODE2, 'Late', 'L', '22023'), 'switching joining off refuses even the current code');
+await as(WD(1), true, async () => { await db.query(`select 1 from game_questions limit 1`); ok(true, 'switching off leaves existing walk-ins playing'); });
+
+// HQ turns a walk-in into a full guest by clearing the marker (no guest path to do it)
+await as(WD(1), true, async () => { ok(await updatedRows(`update guests set self_joined_at = null where id = $1`, [WG]) === 0, 'a walk-in cannot clear their own marker'); });
+await as(VIEWER, false, async () => { ok(await updatedRows(`update guests set self_joined_at = null where id = $1`, [WG]) === 0, 'a viewer cannot promote a walk-in'); });
+await as(FAMILY, false, async () => { ok(await updatedRows(`update guests set self_joined_at = null where id = $1`, [WG]) === 1, 'an HQ editor can promote a walk-in to a full guest'); });
+await as(WD(1), true, async () => {
+  ok((await db.query(`select * from my_guest_access()`)).rows[0].walk_in === false, 'a promoted walk-in is no longer limited');
+  ok(!(await failsWith('42501', `insert into gift_pledges (project_id, guest_id, amount) values ($1, $2, 100)`, [P, WG])), 'the walk-in limits lift on promotion');
+});
+
+// --- privileges and definer hygiene -----------------------------------------------------------------------------
+{
+  const pv = (await db.query(`select
+    has_function_privilege('anon', 'public.join_as_walk_in(text, text, text)', 'execute') a,
+    has_function_privilege('anon', 'public.set_walk_in_join(uuid, boolean, int, boolean)', 'execute') b,
+    has_function_privilege('anon', 'public.my_guest_access()', 'execute') c,
+    has_function_privilege('anon', 'private.is_walk_in()', 'execute') d,
+    has_table_privilege('anon', 'public.project_join_links', 'select') e,
+    has_table_privilege('authenticated', 'public.project_join_links', 'insert') f,
+    has_table_privilege('authenticated', 'public.project_join_links', 'update') g,
+    has_column_privilege('authenticated', 'public.project_join_links', 'code_hash', 'select') h`)).rows[0];
+  ok(!pv.a && !pv.b && !pv.c && !pv.d && !pv.e && !pv.f && !pv.g && !pv.h, 'anon has no walk-in privileges, and clients cannot write the join table or read its hash');
+  const unsafe = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.prosecdef and n.nspname in ('public', 'private')
+      and p.proname in ('join_as_walk_in', 'set_walk_in_join', 'my_guest_access', 'is_walk_in')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(unsafe.length === 0, 'every Phase 7d definer function pins search_path to empty');
+  ok((await db.query(`select relrowsecurity r from pg_class where oid = 'public.project_join_links'::regclass`)).rows[0].r === true, 'project_join_links has row level security enabled');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

@@ -1385,6 +1385,7 @@ export type Database = {
           phone: string | null
           plus_ones_allowed: number
           project_id: string
+          self_joined_at: string | null
           side: Database["public"]["Enums"]["guest_side"] | null
           side_chosen_at: string | null
           updated_at: string
@@ -1402,6 +1403,7 @@ export type Database = {
           phone?: string | null
           plus_ones_allowed?: number
           project_id: string
+          self_joined_at?: string | null
           side?: Database["public"]["Enums"]["guest_side"] | null
           side_chosen_at?: string | null
           updated_at?: string
@@ -1418,6 +1420,7 @@ export type Database = {
           phone?: string | null
           plus_ones_allowed?: number
           project_id?: string
+          self_joined_at?: string | null
           side?: Database["public"]["Enums"]["guest_side"] | null
           side_chosen_at?: string | null
           updated_at?: string
@@ -1979,6 +1982,42 @@ export type Database = {
             foreignKeyName: "profiles_default_project_id_fkey"
             columns: ["default_project_id"]
             isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_join_links: {
+        Row: {
+          code_hash: string
+          enabled: boolean
+          max_walk_ins: number
+          project_id: string
+          rotated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          code_hash: string
+          enabled?: boolean
+          max_walk_ins?: number
+          project_id: string
+          rotated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          code_hash?: string
+          enabled?: boolean
+          max_walk_ins?: number
+          project_id?: string
+          rotated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_join_links_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
             referencedRelation: "projects"
             referencedColumns: ["id"]
           },
@@ -3422,6 +3461,10 @@ export type Database = {
         Returns: string
       }
       issue_invite_token: { Args: { p_guest_id: string }; Returns: string }
+      join_as_walk_in: {
+        Args: { p_code: string; p_first: string; p_initial: string }
+        Returns: string
+      }
       match_my_photos: {
         Args: { p_limit?: number; p_solo_only?: boolean; p_threshold?: number }
         Returns: {
@@ -3464,6 +3507,12 @@ export type Database = {
           source: string
         }[]
       }
+      my_guest_access: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          walk_in: boolean
+        }[]
+      }
       my_household: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3504,6 +3553,15 @@ export type Database = {
           p_rule: Database["public"]["Enums"]["side_win_rule"]
         }
         Returns: undefined
+      }
+      set_walk_in_join: {
+        Args: {
+          p_cap: number
+          p_enabled: boolean
+          p_project: string
+          p_rotate?: boolean
+        }
+        Returns: string
       }
       side_standings: {
         Args: { p_project: string }
