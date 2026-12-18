@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 7 (disposable camera and Instax on top of Phase 6 games, the guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 8 (camera-to-cloud FTPS ingest, on top of games, camera, walk-in join, the guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -27,7 +27,7 @@ A multi-tenant event platform that V1 runs as a single wedding. **Wedding HQ** (
                            │ service role (REST/Storage)   │ HTTPS POST /embed (bearer)
                ┌───────────┴───────────────────────────────┴─────────────┐
  Camera ─────► │ services/media-worker (Docker, VPS / Fly dedicated IPv4) │
- FTPS :2121    │ pyftpdlib → verify → dedupe → cull → LUT → upload → faces│
+ FTPS :2121    │ pyftpdlib → verify → dedupe → cull → LUT → upload → row  │
  PASV 30000-20 └──────────────────────────────────────────────────────────┘
                            │
                  Anthropic API (claude-haiku-5-5) ◄── intake-extract
@@ -113,6 +113,7 @@ RLS decides *which rows* a guest may write. `BEFORE` triggers decide *which colu
 | | `{org}/{project}/internal/…` | project internal | project internal |
 | | `{org}/{project}/{area}/…` (receipts, contracts, …) | project members | editors |
 | `event-media` | `{project}/{event}/pro/{photo_id}/graded.jpg\|thumb.webp` | HQ project members; guests **only via 15-min signed URLs** from `vault-photos` | service role (worker) |
+| | *(029 guard)* a `photos` row must carry exactly the two paths above, always starts `pending`, and may cite only a credential of its own project and event | not widened | not widened |
 | | `{project}/{event}/guest/{guest_id}/{capture_id}.webp` | owner after `reveal_at` (instax: immediately); audience if wall-approved | the owning guest only |
 | | `{project}/{event}/proof/{guest_id}/{response_id}-{attempt}.webp\|jpg` (022/023) | HQ; the owning guest; a **display** only when the proof is approved, guest-shared and HQ-featured, in a `show_on_wall` game of an event it can see. **Other guests: no read** | the owning guest only, **row-first**: the object name must equal the guest's own `pending` row's `proof_path`. A resubmission after a rejection is a new attempt-numbered name (no overwrite) |
 
@@ -191,13 +192,14 @@ Camera (RAW+JPEG to card; Medium JPEG over FTPS)
   │                          valid_from..valid_until, revoked_at) — jailed dir per credential
   ▼ STOR → INGEST_ROOT/<credential_id>/<file>.jpg
 on_file_received ─► thread pool
-  1 verify_jpeg     SOI FFD8 … EOI FFD9 + Pillow full decode; partial → quarantine, retry expected
+  1 verify_jpeg     SOI FFD8 + Pillow strict full decode (data after EOI is allowed); undecodable → quarantine 24 h
   2 sha256          UNIQUE(project_id, sha256_hash) ⇒ camera retries are idempotent no-ops
-  3 cull            Laplacian variance (sharpness), eye-aspect-ratio (blink) → cull_status keep|soft_reject|reject
+  3 cull            Laplacian variance (sharpness), MediaPipe eyelid-closure blendshape (blink) → cull_status keep|soft_reject|reject
   4 grade           pre-approved .cube 3D LUT (luts.approved_at not null) → graded JPEG + WebP thumb
   5 upload          event-media/{project}/{event}/pro/{photo_id}/graded.jpg|thumb.webp (service role)
   6 insert photos   review_status='pending' → Realtime → /hq/photos (grouped by event, shooter)
-  7 embed faces     InsightFace buffalo_l 512-d → photo_faces (expires_at = event end + 30 days, DB trigger)
+  7 (Phase 10)      face embeddings → photo_faces (expires_at = event end + 30 days, DB trigger). NOT built in Phase 8:
+                    InsightFace pretrained models are non-commercial research only, and embeddings need the consent flow
   8 cleanup         delete local file; originals remain on the camera card
 ```
 
@@ -247,7 +249,7 @@ on_file_received ─► thread pool
 | Supabase Edge secrets | `ANTHROPIC_API_KEY`, `VAPID_PRIVATE_KEY`, `EMBED_API_URL`, `EMBED_API_TOKEN` | apps/web |
 | Worker `.env` | `SUPABASE_SERVICE_ROLE_KEY`, `EMBED_API_TOKEN`, TLS cert/key | git, apps/web |
 
-Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–021 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
+Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumbai** — chosen for latency to Indian guests, venue and worker). Deploy with `supabase db push` (migrations 001–029 applied). Enable pg_cron in the dashboard if the migration's guarded `create extension` is refused.
 
 ## 12. Known gaps and decisions log
 
@@ -325,6 +327,14 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - **Bounded door.** A per-project cap (HQ-set, default 50, max 500), a 10-joins-per-minute throttle, a device that already has a guest session cannot join, joining can be switched off, and join attempts reveal nothing about why a code failed. Names are one first name (≤ 30 characters) and one letter with no digits, markup or control characters, matching the wall's "Priya S." style; the check is locale-independent on purpose (Devanagari and accented names pass).
   - **Lesson.** The first QR in the HQ card was a solid black square: `--color-*` tokens are `@theme inline` and don't exist as runtime variables, so an SVG attribute `var(--color-fg)` fell back to black. The runtime variables are `--wh-*` (as the UPI QR already uses). The assertions passed; only looking at the screenshot caught it, so the browser check now reads the QR's computed colours.
   - **Known gaps (Phase 7d).** (1) pgTAP `015_walk_in_join.test.sql` (23 assertions) is written and has not run (no Docker). (2) The browser check used a mocked Supabase; a real phone scan of the printed QR has not been done. (3) Anonymous sign-ups are only limited by Supabase's own rate limits plus the per-project cap and throttle; a determined person with the code could fill the cap, so HQ can lower it, rotate the code or switch joining off. (4) Someone who clears their browser data loses the saved link and can only get back in through an HQ-issued link or by joining again as a new walk-in. (5) A walk-in's name is self-declared and unverified; HQ can see and remove them in Guests.
+- 2026-12-19, Phase 8 (media worker ingest; 029, applied to production the same day):
+  - **Scope change: no face embeddings.** InsightFace's pretrained models (buffalo_l) are licensed for non-commercial research only (InsightFace docs, checked through Context7), the org is an agency, and storing vectors for everyone photographed before a consent screen exists is a DPDP problem. Phase 8 detects faces only to count them and to score blinks (MediaPipe Face Landmarker, in memory, nothing but two numbers stored). Embeddings, a licensed model and a backfill for published photos are in Phase 10.
+  - **Guards (029).** The worker is the service role, which skips RLS but not triggers or foreign keys, so the rules live there: credentials need an argon2id hash, a same-org LUT and at most 14 days, and are immutable apart from rename, LUT, shortening and revoking; `photos` cite a credential only of their own project and event (composite FK), carry the exact `pro/{id}/` paths, start `pending`, and keep hash and paths fixed; `photo_faces.expires_at` can only be shortened and `event_id` is taken from the photo. No new table, view or definer function.
+  - **Worker rules.** Login is argon2id with an equal-cost check for unknown users and a per-IP lockout; the jail is `INGEST_ROOT/<credential id>/` with permissions `elmw` (no read, delete, rename or append). TLS is required on both control and data. Revoking a credential discards anything it uploads afterwards. Dedupe is checked before any grading or upload, objects are uploaded before the row, and a failed or raced insert deletes the objects it wrote. Graded and thumbnail files carry no EXIF, GPS or serial numbers; only the ICC profile is kept.
+  - **Library notes.** `pyftpdlib` enforces `tls_data_required` at `PASV`/`PORT`, not at login (login succeeds after `AUTH TLS` alone; any transfer without `PROT P` is refused with 550). The installed supabase-py 2.x takes storage options as `file_options={"content-type": …, "upsert": "false"}`; the docs for the newer main branch use keyword arguments, so `supabase<3` is pinned. The MediaPipe `face_landmarker.task` model is operator-supplied and not in git: its licence could not be confirmed through Context7, so read the model card before commercial use.
+  - **Lesson.** The gate caught what the tests could not: a complete 5.4 MB phone JPEG was quarantined because verification required the file to end with `FF D9`, and no fixture had data after the end marker. Truncation is now decided by Pillow's strict decode. Test fixtures should be shaped like real device output, not only like what our own code writes.
+  - **Verification.** Local run on `127.0.0.1` with a self-signed certificate against production (Engagement Trial, 2026-12-19): one `pending` row and two objects, a duplicate made no second row, a truncated file was quarantined, a revoked login got 530; the test rows, credentials and objects were then deleted.
+  - **Known gaps (Phase 8).** (1) pgTAP `016_media_ingest.test.sql` (20 assertions) is written and has not run (no Docker). (2) `MediaPipeDetector` has no automated test (it needs the model file), and `face_count` / `blink_score` have not been checked on a real face. (3) No real camera body or phone FTPS client has been tried, and nothing is deployed (a VPS or Fly with a dedicated IPv4 is Phase 12). (4) No retention period for pro photos is defined yet; decide before Phase 10. (5) A crash between uploading the objects and inserting the row leaves orphaned objects; the restart sweep re-ingests the file, which creates a new photo id. (6) The graded JPEG is re-encoded at quality 90, so it is not the camera original (originals stay on the camera card). (7) The service-role key was pasted into a chat during the gate and should be rotated.
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - The vault status RPC lands as a later migration in its phase (`approve_intake`, `game_leaderboard` and the WhatsApp formatter have shipped).
 

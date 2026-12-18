@@ -43,3 +43,20 @@ def test_tls_required_by_default_needs_cert():
 def test_short_embed_token_rejected():
     with pytest.raises(ConfigError, match="EMBED_API_TOKEN"):
         load_settings({**BASE, "EMBED_API_TOKEN": "short"})
+
+
+def test_phase8_defaults_and_overrides():
+    s = load_settings(BASE)
+    assert (s.ingest_workers, s.quarantine_ttl_hours, s.login_max_failures) == (2, 24, 5)
+    assert s.cull_reject_below < s.cull_soft_reject_below and s.face_model_path is None
+    s = load_settings({**BASE, "INGEST_WORKERS": "4", "FACE_MODEL_PATH": "/m/face.task", "BLINK_THRESHOLD": "0.5"})
+    assert s.ingest_workers == 4 and s.blink_threshold == 0.5 and str(s.face_model_path).endswith("face.task")
+
+
+def test_embed_token_may_be_empty_until_phase_10_but_never_weak():
+    assert load_settings({**BASE, "EMBED_API_TOKEN": ""}).embed_api_token == ""
+
+
+def test_inverted_cull_thresholds_rejected():
+    with pytest.raises(ConfigError, match="CULL_REJECT_BELOW"):
+        load_settings({**BASE, "CULL_REJECT_BELOW": "90", "CULL_SOFT_REJECT_BELOW": "10"})
