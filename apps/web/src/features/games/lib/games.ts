@@ -1,3 +1,4 @@
+import { parseSide, type Side } from './battle';
 import type { Database, Json } from '@/types/database';
 
 export type GameKind = Database['public']['Enums']['game_kind'];
@@ -244,10 +245,12 @@ export interface LeaderRow {
   displayName: string;
   points: number;
   isMe: boolean;
+  /** Which side the player is on; null while the battle is off or the player has no side. */
+  side: Side | null;
 }
 
 export function toLeaderRows(
-  rows: ReadonlyArray<{ rank: number; display_name: string; points: number; is_me: boolean }>,
+  rows: ReadonlyArray<{ rank: number; display_name: string; points: number; is_me: boolean; side: string | null }>,
 ): LeaderRow[] {
-  return rows.map((r) => ({ rank: Number(r.rank), displayName: r.display_name, points: Number(r.points), isMe: r.is_me }));
+  return rows.map((r) => ({ rank: Number(r.rank), displayName: r.display_name, points: Number(r.points), isMe: r.is_me, side: parseSide(r.side) }));
 }

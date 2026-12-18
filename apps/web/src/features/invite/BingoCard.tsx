@@ -8,12 +8,14 @@ import type { ProofPrompt } from '@/features/games/proof-rpc';
  * can only read prompts the family has opened, so the card appears once the whole card is open.
  * Squares light up from the guest's own approved proofs; the database decides the real standings.
  */
-export function BingoCard({ prompts, size, states, proofs, urls, onPick }: {
+export function BingoCard({ prompts, size, states, proofs, urls, locked, onPick }: {
   prompts: readonly ProofPrompt[];
   size: BingoSize;
   states: ReadonlyMap<string, PromptState>;
   proofs: ReadonlyMap<string, MyProof>;
   urls: ReadonlyMap<string, string | null>;
+  /** A round for the other side: the squares stay visible but can't be tapped. */
+  locked: boolean;
   onPick: (prompt: ProofPrompt) => void;
 }) {
   const squares = cardSquares(prompts, size);
@@ -43,7 +45,7 @@ export function BingoCard({ prompts, size, states, proofs, urls, onPick }: {
             <li key={q.id}>
               <button
                 type="button"
-                disabled={!canTry}
+                disabled={!canTry || locked}
                 onClick={() => onPick(q)}
                 aria-label={`${q.prompt}: ${stateWord(state)}${lit.has(i) ? ', part of a line' : ''}`}
                 className={`relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-card border p-1 text-center leading-tight focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
@@ -57,7 +59,9 @@ export function BingoCard({ prompts, size, states, proofs, urls, onPick }: {
           );
         })}
       </ul>
-      <p className="mt-2 text-sm text-muted">Tap a square to take its photo. A square counts once the family approves it.</p>
+      <p className="mt-2 text-sm text-muted">
+        {locked ? 'You can watch this card fill up, but only its own side can take the photos.' : 'Tap a square to take its photo. A square counts once the family approves it.'}
+      </p>
     </div>
   );
 }

@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { monogramFor, parseBrandConfig } from '@/lib/brand';
 import { formatDateRange } from '@/lib/dates';
-import { takeoverSlide, type WallGame } from '@/features/games/lib/wall';
+import type { WallGame } from '@/features/games/lib/wall';
 import { subscribeToGames } from '@/features/games/rpc';
 import { useLiveData } from '@/features/games/useLiveData';
 import { InstaxFrame } from '@/features/camera/InstaxFrame';
 import { formatTime, formatTimeRange, groupByDay } from '@/features/invite/lib/schedule';
 import type { ProofGame } from '@/features/games/proof-rpc';
-import { GameBoardView, GameQuestionView, GameRevealView, ProofBoardView, ProofPhotoView } from './GameSlides';
-import { buildSlides, slideAt, type Slide } from './lib/rotation';
+import type { Standings } from '@/features/games/lib/battle';
+import { BattleView, GameBoardView, GameQuestionView, GameRevealView, ProofBoardView, ProofPhotoView } from './GameSlides';
+import { buildSlides, slideAt, wallTakeover, type Slide } from './lib/rotation';
 import {
   DisplayInactiveError,
   fetchWallData,
@@ -16,6 +17,7 @@ import {
   fetchWallPhotos,
   fetchWallProofGames,
   fetchWallProofs,
+  fetchWallStandings,
   subscribeToWallPhotos,
   subscribeToWishes,
   type WallPhoto,
@@ -116,6 +118,21 @@ function useWallProofs(projectId: string, onInactive: () => void): { proofs: rea
   return { proofs: live.data?.proofs ?? NO_PROOFS, proofGames: live.data?.proofGames ?? NO_PROOF_GAMES };
 }
 
+function useWallStandings(projectId: string, onInactive: () => void): Standings | null {
+  const live = useLiveData(
+    () => fetchWallStandings(projectId),
+    // No Realtime here: a display can't read responses, so scores only reach the wall through the database.
+    // (`subscribeToGames` already owns the `tv-games-*` channel; a second `.on()` on it after subscribe() throws.)
+    null,
+    GAME_POLL_MS * 2,
+    [projectId],
+    (error) => {
+      if (error instanceof DisplayInactiveError) onInactive();
+    },
+  );
+  return live.data ?? null;
+}
+
 function useTick(ms: number): number {
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -130,11 +147,13 @@ export function TvWall({ project, onInactive }: { project: WallProject; onInacti
   const games = useWallGames(project.id, onInactive);
   const photos = useWallPhotos(project.id, onInactive);
   const { proofs, proofGames } = useWallProofs(project.id, onInactive);
+  const standings = useWallStandings(project.id, onInactive);
   const step = useTick(SLIDE_MS);
   const now = new Date();
-  // An open question takes over the whole wall until HQ closes it.
-  const takeover = takeoverSlide(games, now.getTime());
-  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games, photos, proofs, proofGames), step) ?? { kind: 'welcome' as const };
+  // An open question takes over the whole wall until HQ closes it. Once HQ declares the winner, the finale
+  // banner takes over too, but never ahead of a question that is open.
+  const takeover = wallTakeover(games, standings, now.getTime());
+  const slide = takeover ?? slideAt(buildSlides(events, totals, now, games, photos, proofs, proofGames, standings), step) ?? { kind: 'welcome' as const };
   const brand = parseBrandConfig(project.brand_config);
 
   return (
@@ -148,7 +167,7 @@ export function TvWall({ project, onInactive }: { project: WallProject; onInacti
           aria-live="off"
           className="flex min-h-0 items-center justify-center overflow-hidden rounded-card border border-line bg-panel p-12"
         >
-          <div key={takeover ? `game-${takeover.question.id}` : step} className="wall-slide w-full text-center">
+          <div key={takeover ? (takeover.kind === 'game_question' ? `game-${takeover.question.id}` : 'finale') : step} className="wall-slide w-full text-center">
             <SlideView slide={slide} project={project} />
           </div>
         </section>
@@ -213,6 +232,8 @@ function SlideView({ slide, project }: { slide: Slide<WallEventRow>; project: Wa
       );
     case 'proof':
       return <ProofPhotoView proof={slide.proof} />;
+    case 'battle':
+      return <BattleView standings={slide.standings} finale={slide.finale} />;
     case 'proof_board':
       return <ProofBoardView game={slide.game} final={slide.final} />;
     case 'game_question':

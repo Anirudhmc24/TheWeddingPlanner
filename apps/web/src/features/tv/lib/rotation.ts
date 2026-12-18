@@ -1,4 +1,5 @@
-import { gameSlides, type GameSlide, type WallGame } from '@/features/games/lib/wall';
+import type { Standings } from '@/features/games/lib/battle';
+import { gameSlides, takeoverSlide, type GameSlide, type QuestionSlide, type WallGame } from '@/features/games/lib/wall';
 import type { ProofGame } from '@/features/games/proof-rpc';
 
 export interface WallEvent {
@@ -65,16 +66,44 @@ export function proofBoardSlides(games: readonly ProofGame[], now: number): Proo
   });
 }
 
+/** The Bride vs Groom battle. `finale` is true once HQ has declared the winner. */
+export type BattleSlide = { kind: 'battle'; standings: Standings; finale: boolean };
+
+/** Somebody has scored for a side, so there is something to compare. */
+export function battleHasPlayers(standings: Standings | null): standings is Standings {
+  return standings !== null && standings.bride.players + standings.groom.players > 0;
+}
+
+/** The regular rotation's battle slide: on, and at least one player has scored. */
+export function battleSlide(standings: Standings | null): BattleSlide | null {
+  return battleHasPlayers(standings) && standings.on ? { kind: 'battle', standings, finale: false } : null;
+}
+
+/**
+ * The finale banner: HQ declared the winner. It takes over the wall like an open question does, but an
+ * open question still comes first (see TvWall), so a question in progress is never hidden by a result.
+ */
+export function finaleSlide(standings: Standings | null): BattleSlide | null {
+  return battleHasPlayers(standings) && standings.on && standings.finaleAt !== null ? { kind: 'battle', standings, finale: true } : null;
+}
+
+/** What takes over the whole wall, if anything: an open question first, then a declared finale. */
+export function wallTakeover(games: readonly WallGame[], standings: Standings | null, now: number): QuestionSlide | BattleSlide | null {
+  return takeoverSlide(games, now) ?? finaleSlide(standings);
+}
+
 export type Slide<T> =
   | { kind: 'welcome' }
   | { kind: 'event'; event: T; live: boolean }
   | { kind: 'counts'; rows: Array<{ event: T; total: number }> }
   | { kind: 'photo'; photo: PhotoSlideData }
   | ProofSlide
+  | BattleSlide
   | GameSlide;
 
 /**
- * welcome → each event that hasn't finished → RSVP counts → approved photos → game reveals and standings.
+ * welcome → each event that hasn't finished → RSVP counts → approved photos → game reveals and standings
+ * → the Bride vs Groom battle (when it is on and someone has scored).
  * A slide with nothing to show is left out. Wishes are not a slide: they stay on the side
  * rail. An *open* game question is not part of this list: it takes over the wall (see
  * takeoverSlide in features/games/lib/wall.ts).
@@ -87,6 +116,7 @@ export function buildSlides<T extends WallEvent>(
   photos: readonly PhotoSlideData[] = [],
   proofs: readonly ProofSlideData[] = [],
   proofGames: readonly ProofGame[] = [],
+  standings: Standings | null = null,
 ): Array<Slide<T>> {
   const t = now.getTime();
   const sorted = [...events].sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
@@ -100,6 +130,8 @@ export function buildSlides<T extends WallEvent>(
   for (const proof of proofs.slice(0, MAX_PROOF_SLIDES)) slides.push({ kind: 'proof', proof });
   slides.push(...gameSlides(games, t));
   slides.push(...proofBoardSlides(proofGames, t));
+  const battle = battleSlide(standings);
+  if (battle) slides.push(battle);
   return slides;
 }
 

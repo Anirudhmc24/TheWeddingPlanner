@@ -2,8 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { allSectionsCovered, INVITE_TABS, sectionFromPathname, tabForSection } from './tabs';
 
 describe('invite tabs', () => {
-  it('shows the four concierge tabs in order', () => {
-    expect(INVITE_TABS.map((tab) => tab.label)).toEqual(['Itinerary', 'Camera', 'My Photos', 'Wishes & Gifts']);
+  it('shows the five concierge tabs in order', () => {
+    expect(INVITE_TABS.map((tab) => tab.label)).toEqual(['Itinerary', 'Games', 'Camera', 'Photos', 'Wishes']);
+  });
+
+  it('keeps every label to one short word so the bar cannot wrap at 360 px', () => {
+    for (const tab of INVITE_TABS) {
+      expect(tab.label).not.toMatch(/\s/);
+      expect(tab.label.length).toBeLessThanOrEqual(9);
+    }
+    expect(INVITE_TABS).toHaveLength(5);
+  });
+
+  it('gives Games its own tab, one tap from anywhere', () => {
+    expect(tabForSection('games')).toBe('games');
+    expect(INVITE_TABS.find((tab) => tab.id === 'games')?.section).toBe('games');
+    expect(sectionFromPathname('/invite/abc/games')).toBe('games');
   });
 
   it('puts every invite section under exactly one tab', () => {

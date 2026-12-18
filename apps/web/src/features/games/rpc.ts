@@ -1,4 +1,5 @@
 import { getSupabase, type Surface } from '@/lib/supabase';
+import { parseSideScope } from './lib/battle';
 import { groupResults, isPlayableKind, parseOptions, toLeaderRows, type LeaderRow, type QuestionResult } from './lib/games';
 import type { VisibleGame, WallGame } from './lib/wall';
 
@@ -41,7 +42,7 @@ export async function fetchVisibleGames(surface: Surface, projectId: string): Pr
   const supabase = getSupabase(surface);
   const games = await supabase
     .from('games')
-    .select('id, title, kind, status, current_question_id, updated_at')
+    .select('id, title, kind, status, current_question_id, updated_at, side_scope')
     .eq('project_id', projectId)
     .order('created_at');
   if (games.error) throw games.error;
@@ -63,6 +64,7 @@ export async function fetchVisibleGames(surface: Surface, projectId: string): Pr
           status: g.status,
           currentQuestionId: g.current_question_id,
           updatedAt: g.updated_at,
+          sideScope: parseSideScope(g.side_scope),
           questions: questions.data.flatMap((q) =>
             q.game_id === g.id && q.opens_at
               ? [{ id: q.id, prompt: q.prompt, options: parseOptions(q.options), points: q.points, sort: q.sort, opens_at: q.opens_at, closes_at: q.closes_at }]

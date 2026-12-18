@@ -43,7 +43,7 @@ export function InviteLayout() {
         aria-label="Invitation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]"
       >
-        <ul className="mx-auto grid max-w-xl grid-cols-4">
+        <ul className="mx-auto grid max-w-xl grid-cols-5">
           {INVITE_TABS.map((tab) => {
             const active = tab.id === activeTab;
             return (
@@ -59,7 +59,7 @@ export function InviteLayout() {
                     <span aria-hidden="true" className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-sindoor" />
                   ) : null}
                   <TabIcon id={tab.id} />
-                  <span>{tab.label}</span>
+                  <span className="whitespace-nowrap">{tab.label}</span>
                 </Link>
               </li>
             );

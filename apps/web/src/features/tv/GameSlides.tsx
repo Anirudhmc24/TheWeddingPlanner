@@ -1,6 +1,9 @@
 import { percentages, type LeaderRow, type QuestionResult } from '@/features/games/lib/games';
 import type { WallGame, WallQuestion } from '@/features/games/lib/wall';
 import type { ProofGame } from '@/features/games/proof-rpc';
+import { leader, type Standings } from '@/features/games/lib/battle';
+import { SideBadge } from '@/features/games/SideBadge';
+import { aheadLine, TugBar, WinnerCard } from '@/features/games/TugBar';
 import type { ProofSlideData } from './lib/rotation';
 
 /** Big, read-only game views for the projector. No controls; only counts and wall-safe names. */
@@ -73,6 +76,7 @@ export function GameBoardView({ game, rows, final }: { game: WallGame; rows: rea
             <span className="[overflow-wrap:anywhere]">
               <span className="mr-5 inline-block w-14 text-right text-muted tabular-nums">{row.rank}</span>
               {row.displayName}
+              {row.side ? <span className="ml-5 align-middle"><SideBadge side={row.side} size="tv" /></span> : null}
             </span>
             <span className="font-display text-5xl tabular-nums">{row.points}</span>
           </li>
@@ -102,8 +106,8 @@ export function ProofPhotoView({ proof }: { proof: ProofSlideData }) {
 export function ProofBoardView({ game, final }: { game: ProofGame; final: boolean }) {
   const bingo = game.kind === 'bingo';
   const rows = bingo
-    ? game.bingo.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, score: r.lines, unit: r.lines === 1 ? 'line' : 'lines' }))
-    : game.leaderboard.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, score: r.points, unit: 'pts' }));
+    ? game.bingo.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, side: r.side, score: r.lines, unit: r.lines === 1 ? 'line' : 'lines' }))
+    : game.leaderboard.slice(0, 10).map((r) => ({ key: `${r.rank}-${r.displayName}`, rank: r.rank, name: r.displayName, side: r.side, score: r.points, unit: 'pts' }));
   return (
     <>
       <p className="text-4xl text-accent">{game.title}</p>
@@ -114,6 +118,7 @@ export function ProofBoardView({ game, final }: { game: ProofGame; final: boolea
             <span className="[overflow-wrap:anywhere]">
               <span className="mr-5 inline-block w-14 text-right text-muted tabular-nums">{row.rank}</span>
               {row.name}
+              {row.side ? <span className="ml-5 align-middle"><SideBadge side={row.side} size="tv" /></span> : null}
             </span>
             <span className="font-display text-5xl tabular-nums">
               {row.score} <span className="text-3xl text-muted">{row.unit}</span>
@@ -121,6 +126,25 @@ export function ProofBoardView({ game, final }: { game: ProofGame; final: boolea
           </li>
         ))}
       </ol>
+    </>
+  );
+}
+
+/**
+ * Bride Side vs Groom Side on the wall: the tug-of-war bar with both sides' totals and averages, and the
+ * winner (or a draw) once HQ declares the finale. Read-only; aggregates only, no guest names.
+ */
+export function BattleView({ standings, finale }: { standings: Standings; finale: boolean }) {
+  return (
+    <>
+      <p className="text-4xl text-accent">{finale ? 'And the winner is…' : 'Team battle'}</p>
+      <p className="mt-4 font-display text-7xl">Bride Side vs Groom Side</p>
+      <div className="mx-auto mt-12 w-full max-w-6xl">
+        <TugBar standings={standings} rule={standings.rule} size="tv" />
+      </div>
+      <div className="mx-auto mt-10 max-w-5xl">
+        {finale ? <WinnerCard who={leader(standings, standings.rule)} size="tv" /> : <p className="text-4xl text-balance">{aheadLine(standings)}</p>}
+      </div>
     </>
   );
 }

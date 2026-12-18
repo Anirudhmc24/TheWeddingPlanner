@@ -109,8 +109,17 @@ describe('small helpers', () => {
     expect(nextStatuses('ended')).toEqual([]);
   });
   it('toLeaderRows keeps only wall-safe fields', () => {
-    const [row] = toLeaderRows([{ rank: 1, display_name: 'Priya S.', points: 20, is_me: true }]);
-    expect(row).toEqual({ rank: 1, displayName: 'Priya S.', points: 20, isMe: true });
+    const [row] = toLeaderRows([{ rank: 1, display_name: 'Priya S.', points: 20, is_me: true, side: null }]);
+    expect(row).toEqual({ rank: 1, displayName: 'Priya S.', points: 20, isMe: true, side: null });
+  });
+  it('toLeaderRows carries a side label and reads anything else as no side', () => {
+    const rows = toLeaderRows([
+      { rank: 1, display_name: 'Priya S.', points: 20, is_me: false, side: 'bride' },
+      { rank: 2, display_name: 'Arun K.', points: 10, is_me: false, side: 'groom' },
+      { rank: 3, display_name: 'Mira', points: 5, is_me: false, side: 'both' },
+    ]);
+    expect(rows.map((r) => r.side)).toEqual(['bride', 'groom', null]);
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(['displayName', 'isMe', 'points', 'rank', 'side']);
   });
 });
 

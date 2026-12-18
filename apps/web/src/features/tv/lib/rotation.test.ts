@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ProofGame } from '@/features/games/proof-rpc';
-import { buildSlides, currentAndNext, MAX_PHOTO_SLIDES, MAX_PROOF_SLIDES, PROOF_FINAL_MS, proofBoardSlides, slideAt } from './rotation';
+import type { Standings } from '@/features/games/lib/battle';
+import type { WallGame } from '@/features/games/lib/wall';
+import { battleSlide, buildSlides, currentAndNext, finaleSlide, MAX_PHOTO_SLIDES, MAX_PROOF_SLIDES, PROOF_FINAL_MS, proofBoardSlides, slideAt, wallTakeover } from './rotation';
 
 const mehendi = { id: 'm', starts_at: '2027-04-28T10:30:00Z', ends_at: '2027-04-28T16:30:00Z' };
 const reception = { id: 'r', starts_at: '2027-04-29T13:30:00Z', ends_at: null };
@@ -34,8 +36,8 @@ describe('buildSlides', () => {
   });
   it('puts game standings after the counts', () => {
     const game = {
-      id: 'g', title: 'T', kind: 'trivia' as const, status: 'live' as const, currentQuestionId: null, updatedAt: '2027-04-28T10:00:00Z',
-      questions: [], results: new Map(), leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false }],
+      id: 'g', title: 'T', kind: 'trivia' as const, status: 'live' as const, currentQuestionId: null, updatedAt: '2027-04-28T10:00:00Z', sideScope: 'both' as const,
+      questions: [], results: new Map(), leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false, side: null }],
     };
     const slides = buildSlides(events, new Map([['m', 12]]), new Date('2027-04-01T00:00:00Z'), [game]);
     expect(slides.map((s) => (s.kind === 'event' ? s.event.id : s.kind))).toEqual(['welcome', 'm', 'r', 'counts', 'game_board']);
@@ -72,8 +74,8 @@ describe('photo slides', () => {
 describe('proof slides', () => {
   const now = new Date('2027-04-28T12:00:00Z');
   const proofGame = (over: Partial<ProofGame> = {}): ProofGame => ({
-    id: 'g', title: 'Mehendi hunt', kind: 'scavenger_hunt', status: 'live', eventId: 'e', size: 3, lineBonus: 0, updatedAt: '2027-04-28T11:00:00Z',
-    prompts: [], leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false }], bingo: [], ...over,
+    id: 'g', title: 'Mehendi hunt', kind: 'scavenger_hunt', status: 'live', eventId: 'e', size: 3, lineBonus: 0, updatedAt: '2027-04-28T11:00:00Z', sideScope: 'both',
+    prompts: [], leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false, side: null }], bingo: [], ...over,
   });
   const proof = (n: number) => ({ id: `p${n}`, url: `u${n}`, prompt: 'A dhol', gameTitle: 'Hunt', name: 'Priya S.' });
 
@@ -86,7 +88,7 @@ describe('proof slides', () => {
   });
   it('shows standings for a live hunt and lines for bingo', () => {
     expect(proofBoardSlides([proofGame()], now.getTime())).toHaveLength(1);
-    expect(proofBoardSlides([proofGame({ kind: 'bingo', leaderboard: [], bingo: [{ rank: 1, displayName: 'Asha K.', lines: 2, isMe: false }] })], now.getTime())).toHaveLength(1);
+    expect(proofBoardSlides([proofGame({ kind: 'bingo', leaderboard: [], bingo: [{ rank: 1, displayName: 'Asha K.', lines: 2, isMe: false, side: null }] })], now.getTime())).toHaveLength(1);
     // a bingo with only points and no lines has nothing to put on the wall
     expect(proofBoardSlides([proofGame({ kind: 'bingo' })], now.getTime())).toHaveLength(0);
   });
@@ -97,5 +99,56 @@ describe('proof slides', () => {
     const ended = proofGame({ status: 'ended', updatedAt: '2027-04-28T11:00:00Z' });
     expect(proofBoardSlides([ended], now.getTime())).toEqual([{ kind: 'proof_board', game: ended, final: true }]);
     expect(proofBoardSlides([ended], now.getTime() + PROOF_FINAL_MS)).toEqual([]);
+  });
+});
+
+describe('team battle slides', () => {
+  const NOW = new Date('2027-04-28T12:00:00Z');
+  const standings = (over: Partial<Standings> = {}): Standings => ({
+    on: true,
+    rule: 'total',
+    finaleAt: null,
+    bride: { side: 'bride', total: 40, players: 4, average: 10 },
+    groom: { side: 'groom', total: 30, players: 3, average: 10 },
+    ...over,
+  });
+  const openTrivia: WallGame = {
+    id: 'g', title: 'Quiz', kind: 'trivia', status: 'live', currentQuestionId: 'q', updatedAt: NOW.toISOString(), sideScope: 'both',
+    questions: [{ id: 'q', prompt: 'Who?', options: ['a', 'b'], points: 10, sort: 1, opens_at: '2027-04-28T11:59:00Z', closes_at: null }],
+    results: new Map(), leaderboard: [],
+  };
+
+  it('joins the rotation only while the battle is on and someone has scored', () => {
+    expect(battleSlide(standings())).toMatchObject({ kind: 'battle', finale: false });
+    expect(battleSlide(standings({ on: false }))).toBeNull();
+    expect(battleSlide(standings({ bride: { side: 'bride', total: 0, players: 0, average: 0 }, groom: { side: 'groom', total: 0, players: 0, average: 0 } }))).toBeNull();
+    expect(battleSlide(null)).toBeNull();
+  });
+  it('is the last slide of a pass', () => {
+    const slides = buildSlides(events, new Map([['m', 12]]), new Date('2027-04-01T00:00:00Z'), [], [], [], [], standings());
+    expect(slides.at(-1)?.kind).toBe('battle');
+    expect(buildSlides(events, new Map(), new Date('2027-04-01T00:00:00Z'), [], [], [], [], standings({ on: false })).some((s) => s.kind === 'battle')).toBe(false);
+  });
+  it('the finale needs a declared winner as well', () => {
+    expect(finaleSlide(standings())).toBeNull();
+    expect(finaleSlide(standings({ finaleAt: '2027-04-28T11:00:00Z' }))).toMatchObject({ kind: 'battle', finale: true });
+    expect(finaleSlide(standings({ finaleAt: '2027-04-28T11:00:00Z', on: false }))).toBeNull();
+  });
+  it('takes over the wall once declared, but never ahead of an open question', () => {
+    const declared = standings({ finaleAt: '2027-04-28T11:00:00Z' });
+    expect(wallTakeover([], declared, NOW.getTime())).toMatchObject({ kind: 'battle', finale: true });
+    expect(wallTakeover([openTrivia], declared, NOW.getTime())).toMatchObject({ kind: 'game_question' });
+    expect(wallTakeover([], standings(), NOW.getTime())).toBeNull();
+    expect(wallTakeover([], null, NOW.getTime())).toBeNull();
+  });
+  it('carries the side of each standings row to the wall as a label only', () => {
+    const rows = proofBoardSlides([
+      {
+        id: 'g', title: 'Hunt', kind: 'scavenger_hunt', status: 'live', eventId: 'e', size: 3, lineBonus: 0, updatedAt: '2027-04-28T11:00:00Z', sideScope: 'both',
+        prompts: [], leaderboard: [{ rank: 1, displayName: 'Priya S.', points: 10, isMe: false, side: 'bride' }], bingo: [],
+      },
+    ], NOW.getTime());
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/);
   });
 });

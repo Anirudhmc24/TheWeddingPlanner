@@ -8,6 +8,7 @@ import { useHqProject } from '@/features/projects/HqProjectContext';
 import { errorMessage, useAction, useAsync } from '@/lib/useAsync';
 import { invitationMessage, type MessageLanguage } from '@/lib/whatsapp';
 import { defaultContact, eventsForHousehold, groupByHousehold, toMessageEvents } from './lib/households';
+import { effectiveSide, isSide, SIDE_LABEL, sideCounts, type Side as BattleSide } from '@/features/games/lib/battle';
 import { LanguageSelect, MessageActions } from './MessageActions';
 import { CSV_TEMPLATE, inviteLinksCsv, parseGuestCsv, type ImportResult } from './lib/csv';
 import {
@@ -91,6 +92,7 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
     return householdFilter === 'all' || g.household_id === householdFilter;
   });
   const chosen = visible.filter((g) => selected.has(g.id));
+  const counts = sideCounts(book.guests.map((g) => ({ side: g.side, householdSide: g.household_id ? (households.get(g.household_id)?.side ?? null) : null })));
 
   function toggle(id: string) {
     setSelected((current) => {
@@ -151,6 +153,10 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
         ) : null}
       </div>
       <ErrorLine message={issueError ?? error} />
+      <p className="text-muted" aria-label="Guests per battle side">
+        Battle sides: <strong className="text-bride">Bride {counts.bride}</strong> · <strong className="text-groom">Groom {counts.groom}</strong> · Not set {counts.none}
+        <span className="ml-1">(a guest’s own side, else their household’s when it is bride or groom)</span>
+      </p>
 
       {links.length > 0 ? <IssuedLinks links={links} book={book} events={events} onClose={() => setLinks([])} /> : null}
 
@@ -183,6 +189,7 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
               </th>
               <th className="py-1 pr-3 font-normal">Name</th>
               <th className="py-1 pr-3 font-normal">Household</th>
+              <th className="py-1 pr-3 font-normal">Battle side</th>
               <th className="py-1 pr-3 font-normal">Phone</th>
               <th className="py-1 pr-3 font-normal">Age</th>
               <th className="py-1 pr-3 font-normal">Plus ones</th>
@@ -200,6 +207,20 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
                 </td>
                 <td className="pr-3">{guest.full_name}</td>
                 <td className="pr-3 text-muted">{guest.household_id ? (households.get(guest.household_id)?.name ?? '—') : '—'}</td>
+                <td className="pr-3">
+                  <BattleSideCell
+                    guest={guest}
+                    householdSide={guest.household_id ? (households.get(guest.household_id)?.side ?? null) : null}
+                    editable={editable}
+                    disabled={pending}
+                    onChange={(next) =>
+                      void run(async () => {
+                        await updateGuest(guest.id, { side: next });
+                        reload();
+                      })
+                    }
+                  />
+                </td>
                 <td className="pr-3">{guest.phone ?? '—'}</td>
                 <td className="pr-3">{guest.age_group}</td>
                 <td className="pr-3">{guest.plus_ones_allowed}</td>
@@ -229,7 +250,7 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
             ))}
             {visible.length === 0 ? (
               <tr className="border-t border-line">
-                <td colSpan={7 + privateEvents.length} className="px-2 py-2 text-muted">No guests here yet.</td>
+                <td colSpan={8 + privateEvents.length} className="px-2 py-2 text-muted">No guests here yet.</td>
               </tr>
             ) : null}
           </tbody>
@@ -506,3 +527,40 @@ function CsvImport({ book, events, reload }: { book: GuestBook; events: EventRow
 }
 
 export default GuestsPage;
+
+/**
+ * HQ's override of a guest's battle side. "From household" clears the guest's own value so the household
+ * decides (or, if the household is "both" or unset, the guest picks for themselves). The database keeps a
+ * guest's pick locked; only an editor can change it here, and the trigger clears the "picked" mark.
+ */
+function BattleSideCell({ guest, householdSide, editable, disabled, onChange }: {
+  guest: GuestRow;
+  householdSide: string | null;
+  editable: boolean;
+  disabled: boolean;
+  onChange: (side: BattleSide | null) => void;
+}) {
+  const inherited = effectiveSide(null, householdSide);
+  const effective = effectiveSide(isSide(guest.side) ? guest.side : null, householdSide);
+  const origin = guest.side ? (guest.side_chosen_at ? 'picked by guest' : 'set by HQ') : inherited ? 'from household' : 'not set';
+  const label = effective ? SIDE_LABEL[effective] : 'Not set';
+  if (!editable) {
+    return <span>{label}<span className="ml-1 text-muted">· {origin}</span></span>;
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      <select
+        className={`${hqInput} w-auto!`}
+        aria-label={`Battle side of ${guest.full_name}`}
+        value={guest.side ?? ''}
+        disabled={disabled}
+        onChange={(e) => onChange(isSide(e.target.value) ? e.target.value : null)}
+      >
+        <option value="">{inherited ? `From household (${SIDE_LABEL[inherited]})` : 'Not set (guest picks)'}</option>
+        <option value="bride">{SIDE_LABEL.bride}</option>
+        <option value="groom">{SIDE_LABEL.groom}</option>
+      </select>
+      <span className="whitespace-nowrap text-muted">{origin}</span>
+    </span>
+  );
+}

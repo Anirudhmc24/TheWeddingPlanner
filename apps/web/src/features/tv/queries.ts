@@ -1,4 +1,6 @@
 import type { WallGame } from '@/features/games/lib/wall';
+import { fetchSideStandings } from '@/features/games/battle-rpc';
+import type { Standings } from '@/features/games/lib/battle';
 import { fetchProofGames, type ProofGame } from '@/features/games/proof-rpc';
 import { fetchGameBundle } from '@/features/games/rpc';
 import { getSupabase } from '@/lib/supabase';
@@ -206,6 +208,17 @@ export async function fetchWallProofs(): Promise<WallProof[]> {
     const cached = signedCache.get(row.storage_path);
     return cached ? [{ id: row.response_id, url: cached.url, prompt: row.prompt, gameTitle: row.game_title, name: row.display_name }] : [];
   });
+}
+
+/** Bride vs Groom totals, read by the wall's own session. Aggregates only: no guest, no name. */
+export async function fetchWallStandings(projectId: string): Promise<Standings> {
+  try {
+    return await fetchSideStandings('tv', projectId);
+  } catch (error) {
+    throw typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+      ? toError({ message: error.message, ...('code' in error && typeof error.code === 'string' ? { code: error.code } : {}) })
+      : error;
+  }
 }
 
 /** Hunt and bingo games with standings, read by the wall's own session. */

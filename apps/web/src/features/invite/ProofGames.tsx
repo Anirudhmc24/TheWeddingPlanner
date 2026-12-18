@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useSignedUrls } from '@/features/camera/useSignedUrls';
 import { encodeFile } from '@/features/camera/encode';
 import { cardSquares } from '@/features/games/lib/bingo';
+import { canPlay, SIDE_LABEL, type Side } from '@/features/games/lib/battle';
+import { SideBadge } from '@/features/games/SideBadge';
 import {
   canResubmit,
   promptState,
@@ -38,7 +40,7 @@ function isClosed(prompt: ProofPrompt, now: number): boolean {
 }
 
 /** The guest's hunt and bingo cards: take a photo for each prompt; the family decides what counts. */
-export function ProofGames({ games }: { games: readonly ProofGame[] }) {
+export function ProofGames({ games, mySide }: { games: readonly ProofGame[]; mySide: Side | null }) {
   const { claim, project } = useInvite();
   const ids = games.map((g) => g.id);
   const [notice, setNotice] = useState<string | null>(null);
@@ -143,7 +145,7 @@ export function ProofGames({ games }: { games: readonly ProofGame[] }) {
         <p role="status" className="rounded-card border border-line bg-panel px-4 py-3 text-center">{notice}</p>
       ) : null}
       {games.map((game) => (
-        <ProofGameCard key={game.id} game={game} proofs={proofs} waiting={waiting} urls={urls} now={now} onPick={picked} />
+        <ProofGameCard key={game.id} game={game} mySide={mySide} proofs={proofs} waiting={waiting} urls={urls} now={now} onPick={picked} />
       ))}
       {draft && draftGame ? (
         <div role="dialog" aria-modal="true" aria-label="Send your photo" className="fixed inset-0 z-50 flex items-end bg-fg/40">
@@ -169,8 +171,9 @@ export function ProofGames({ games }: { games: readonly ProofGame[] }) {
   );
 }
 
-function ProofGameCard({ game, proofs, waiting, urls, now, onPick }: {
+function ProofGameCard({ game, mySide, proofs, waiting, urls, now, onPick }: {
   game: ProofGame;
+  mySide: Side | null;
   proofs: ReadonlyMap<string, MyProof>;
   waiting: ReadonlySet<string>;
   urls: ReadonlyMap<string, string | null>;
@@ -178,7 +181,8 @@ function ProofGameCard({ game, proofs, waiting, urls, now, onPick }: {
   onPick: (prompt: ProofPrompt, file: File) => void;
 }) {
   const bingo = game.kind === 'bingo';
-  const playable = game.status === 'live';
+  const mayPlay = canPlay(game.sideScope, mySide);
+  const playable = game.status === 'live' && mayPlay;
   const states = new Map<string, PromptState>(game.prompts.map((p) => [p.id, promptState(proofs.get(p.id) ?? null, waiting.has(p.id))]));
   const inputRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<ProofPrompt | null>(null);
@@ -198,8 +202,14 @@ function ProofGameCard({ game, proofs, waiting, urls, now, onPick }: {
       <p className="text-sm text-muted">
         {bingo ? 'Photo bingo' : 'Scavenger hunt'}
         {game.status === 'paused' ? ' · paused' : game.status === 'ended' ? ' · finished' : ''}
+        {game.sideScope !== 'both' ? ` · ${SIDE_LABEL[game.sideScope]} round` : ''}
       </p>
       <h3 className="mt-1 font-display text-2xl leading-snug">{game.title}</h3>
+      {!mayPlay && game.sideScope !== 'both' ? (
+        <p role="note" className="mt-2 rounded-card border border-line bg-bg px-3 py-2 text-sm">
+          This round is for the {SIDE_LABEL[game.sideScope]}. Cheer them on from here.
+        </p>
+      ) : null}
       {total > 0 ? <p className="mt-1 text-sm text-muted">Found {found} of {total}</p> : null}
 
       <input
@@ -220,7 +230,7 @@ function ProofGameCard({ game, proofs, waiting, urls, now, onPick }: {
       {game.prompts.length === 0 ? (
         <p className="mt-4 text-muted">{game.status === 'ended' ? 'Thanks for playing!' : 'The family hasn’t opened the first one yet. Keep this page open.'}</p>
       ) : bingo ? (
-        <BingoCard prompts={game.prompts} size={game.size} states={states} proofs={proofs} urls={urls} onPick={choose} />
+        <BingoCard prompts={game.prompts} size={game.size} states={states} proofs={proofs} urls={urls} locked={!mayPlay} onPick={choose} />
       ) : (
         <ul className="mt-4 divide-y divide-line">
           {game.prompts.map((p) => (
@@ -235,7 +245,10 @@ function ProofGameCard({ game, proofs, waiting, urls, now, onPick }: {
           <ol className="mt-2 divide-y divide-line">
             {game.bingo.map((row) => (
               <li key={`${row.rank}-${row.displayName}-${row.isMe ? 'me' : ''}`} className={`flex justify-between gap-3 py-2 ${row.isMe ? 'font-medium text-accent' : ''}`}>
-                <span className="[overflow-wrap:anywhere]">{row.rank}. {row.displayName}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="[overflow-wrap:anywhere]">{row.rank}. {row.displayName}</span>
+                  <SideBadge side={row.side} />
+                </span>
                 <span className="tabular-nums">{row.lines} {row.lines === 1 ? 'line' : 'lines'}</span>
               </li>
             ))}

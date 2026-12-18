@@ -1,3 +1,4 @@
+import type { SideScope } from './battle';
 import { questionState, type GameStatus, type LeaderRow, type PlayableKind, type QuestionResult } from './games';
 
 /** What the projector knows about a game. Names are already wall-safe ("Priya S."); no ids of guests. */
@@ -19,6 +20,8 @@ export interface VisibleGame {
   status: GameStatus;
   currentQuestionId: string | null;
   updatedAt: string;
+  /** Head-to-head ('both') or a round only one side can play. */
+  sideScope: SideScope;
   questions: WallQuestion[];
 }
 

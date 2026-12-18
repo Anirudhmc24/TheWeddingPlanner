@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { fetchMyGameSide, fetchSideStandings } from '@/features/games/battle-rpc';
+import { canPlay, gamesInSection, SIDE_LABEL, sectionCounts, type Section, type Side } from '@/features/games/lib/battle';
 import { percentages, type QuestionResult } from '@/features/games/lib/games';
 import type { WallGame, WallQuestion } from '@/features/games/lib/wall';
 import { fetchProofGames } from '@/features/games/proof-rpc';
@@ -9,6 +11,7 @@ import { fetchMyAnswers, submitAnswer } from './games-queries';
 import { useInvite } from './InviteContext';
 import { Leaderboard } from './Leaderboard';
 import { ProofGames } from './ProofGames';
+import { SectionPicker, SideBattle } from './SideBattle';
 import { answerErrorMessage, playView, resultLine, sortGames, type MyAnswer } from './lib/games';
 import { Card, PageTitle, Status } from './ui/kit';
 import { guestChip } from './ui/styles';
@@ -17,12 +20,14 @@ const POLL_MS = 15_000;
 
 export function GamesPage() {
   const { project } = useInvite();
+  const [section, setSection] = useState<Section>('all');
   const live = useLiveData(
     async () => {
       const games = await fetchGameBundle('guest', project.id);
       const answers = await fetchMyAnswers(games.map((g) => g.id));
       const proofGames = (await fetchProofGames('guest', project.id)).filter((g) => g.status !== 'draft');
-      return { games, answers, proofGames };
+      const [standings, mine] = await Promise.all([fetchSideStandings('guest', project.id), fetchMyGameSide()]);
+      return { games, answers, proofGames, standings, mine };
     },
     (onChange) => subscribeToGames('guest', project.id, onChange),
     POLL_MS,
@@ -30,28 +35,42 @@ export function GamesPage() {
   );
 
   if (!live.data) return <Status error={live.error} loading={live.error === null} onRetry={live.refresh} />;
-  const games = sortGames(live.data.games);
+  const { standings, mine } = live.data;
+  const everyRound = [...live.data.games, ...live.data.proofGames];
+  const counts = sectionCounts(everyRound);
+  // Sections only appear once HQ has tagged a round for a side; until then there is nothing to filter.
+  const hasSideRounds = counts.bride + counts.groom > 0;
+  const shown = hasSideRounds ? section : 'all';
+  const games = sortGames(gamesInSection(live.data.games, shown));
+  const proofGames = gamesInSection(live.data.proofGames, shown);
 
   return (
     <div className="space-y-6">
       <PageTitle title="Games">Play along on your phone while the celebrations go on.</PageTitle>
-      {games.length === 0 && live.data.proofGames.length === 0 ? (
-        <p className="text-center text-muted">No game right now. When the family starts one, it will appear here.</p>
+      <SideBattle standings={standings} mine={mine} onChanged={live.refresh} />
+      {hasSideRounds ? <SectionPicker value={shown} counts={counts} onChange={setSection} /> : null}
+      {games.length === 0 && proofGames.length === 0 ? (
+        <p className="text-center text-muted">
+          {everyRound.length === 0
+            ? 'No game right now. When the family starts one, it will appear here.'
+            : `No ${shown === 'all' ? '' : `${SIDE_LABEL[shown]} `}rounds right now. Try another section.`}
+        </p>
       ) : (
         <>
-          {games.map((game) => <GameCard key={game.id} game={game} answers={live.data?.answers ?? new Map()} onAnswered={live.refresh} />)}
-          {live.data.proofGames.length > 0 ? <ProofGames games={live.data.proofGames} /> : null}
+          {games.map((game) => <GameCard key={game.id} game={game} mySide={mine.side} answers={live.data?.answers ?? new Map()} onAnswered={live.refresh} />)}
+          {proofGames.length > 0 ? <ProofGames games={proofGames} mySide={mine.side} /> : null}
         </>
       )}
     </div>
   );
 }
 
-function GameCard({ game, answers, onAnswered }: { game: WallGame; answers: ReadonlyMap<string, MyAnswer>; onAnswered: () => void }) {
+function GameCard({ game, mySide, answers, onAnswered }: { game: WallGame; mySide: Side | null; answers: ReadonlyMap<string, MyAnswer>; onAnswered: () => void }) {
   const view = playView(game, answers, Date.now());
+  const mayPlay = canPlay(game.sideScope, mySide);
   return (
     <Card>
-      <p className="text-sm text-muted">{game.kind === 'poll' ? 'Live poll' : 'Trivia'}{game.status === 'paused' ? ' · paused' : game.status === 'ended' ? ' · finished' : ''}</p>
+      <p className="text-sm text-muted">{game.kind === 'poll' ? 'Live poll' : 'Trivia'}{game.status === 'paused' ? ' · paused' : game.status === 'ended' ? ' · finished' : ''}{game.sideScope !== 'both' ? ` · ${SIDE_LABEL[game.sideScope]} round` : ''}</p>
       <h3 className="mt-1 font-display text-2xl leading-snug">{game.title}</h3>
 
       {view.kind === 'waiting' ? (
@@ -60,7 +79,15 @@ function GameCard({ game, answers, onAnswered }: { game: WallGame; answers: Read
         </p>
       ) : null}
 
-      {view.kind === 'answering' ? <Answering game={game} question={view.question} onAnswered={onAnswered} /> : null}
+      {view.kind === 'answering' && mayPlay ? <Answering game={game} question={view.question} onAnswered={onAnswered} /> : null}
+      {view.kind === 'answering' && !mayPlay && game.sideScope !== 'both' ? (
+        <div className="mt-4">
+          <p className="font-display text-lg leading-snug">{view.question.prompt}</p>
+          <p role="note" className="mt-3 rounded-card border border-line bg-bg px-3 py-2 text-sm">
+            This round is for the {SIDE_LABEL[game.sideScope]}. Cheer them on from here.
+          </p>
+        </div>
+      ) : null}
 
       {view.kind === 'saved' ? (
         <div className="mt-4">

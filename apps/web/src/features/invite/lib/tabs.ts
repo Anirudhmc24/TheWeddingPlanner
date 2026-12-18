@@ -1,6 +1,6 @@
 import { INVITE_SECTIONS, isInviteSection, type InviteSection } from '@/app/paths';
 
-export type InviteTabId = 'itinerary' | 'camera' | 'photos' | 'gifts';
+export type InviteTabId = 'itinerary' | 'games' | 'camera' | 'photos' | 'gifts';
 
 export interface InviteTab {
   id: InviteTabId;
@@ -11,11 +11,13 @@ export interface InviteTab {
   covers: readonly InviteSection[];
 }
 
+/** Five one-word tabs (at most nine characters) so the bar never wraps at 360 px. */
 export const INVITE_TABS: readonly InviteTab[] = [
-  { id: 'itinerary', label: 'Itinerary', section: 'home', covers: ['home', 'schedule', 'rsvp', 'menu', 'travel', 'games'] },
+  { id: 'itinerary', label: 'Itinerary', section: 'home', covers: ['home', 'schedule', 'rsvp', 'menu', 'travel'] },
+  { id: 'games', label: 'Games', section: 'games', covers: ['games'] },
   { id: 'camera', label: 'Camera', section: 'camera', covers: ['camera'] },
-  { id: 'photos', label: 'My Photos', section: 'vault', covers: ['vault'] },
-  { id: 'gifts', label: 'Wishes & Gifts', section: 'gifts', covers: ['gifts', 'wishes'] },
+  { id: 'photos', label: 'Photos', section: 'vault', covers: ['vault'] },
+  { id: 'gifts', label: 'Wishes', section: 'gifts', covers: ['gifts', 'wishes'] },
 ];
 
 /** `/invite/<token>[/<section>]` → section (unknown or missing → home). */

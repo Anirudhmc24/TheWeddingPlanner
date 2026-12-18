@@ -17,6 +17,7 @@ function game(over: Partial<WallGame> = {}): WallGame {
     status: 'live',
     currentQuestionId: null,
     updatedAt: iso(NOW),
+    sideScope: 'both',
     questions: [],
     results: new Map(),
     leaderboard: [],
@@ -24,7 +25,7 @@ function game(over: Partial<WallGame> = {}): WallGame {
   };
 }
 
-const board = [{ rank: 1, displayName: 'Priya S.', points: 20, isMe: false }];
+const board = [{ rank: 1, displayName: 'Priya S.', points: 20, isMe: false, side: null }];
 const result: QuestionResult = { questionId: 'q1', options: [], totalAnswers: 2, hasVotes: true, correctIndex: 1 };
 
 describe('openQuestionOf', () => {

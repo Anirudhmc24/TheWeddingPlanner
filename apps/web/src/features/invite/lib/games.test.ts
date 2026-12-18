@@ -8,7 +8,7 @@ const q = (id: string, opens: number, closes: number | null): WallQuestion => ({
   id, prompt: id, options: ['a', 'b'], points: 10, sort: 1, opens_at: iso(opens), closes_at: closes === null ? null : iso(closes),
 });
 const game = (questions: WallQuestion[], status: VisibleGame['status'] = 'live'): VisibleGame => ({
-  id: 'g', title: 'Trivia', kind: 'trivia', status, currentQuestionId: null, updatedAt: iso(NOW), questions,
+  id: 'g', title: 'Trivia', kind: 'trivia', status, currentQuestionId: null, updatedAt: iso(NOW), sideScope: 'both', questions,
 });
 const mine = (questionId: string, over: Partial<MyAnswer> = {}): MyAnswer => ({ questionId, chosen: 1, isCorrect: null, points: null, ...over });
 

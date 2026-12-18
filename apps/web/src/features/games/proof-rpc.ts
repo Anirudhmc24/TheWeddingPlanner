@@ -1,4 +1,5 @@
 import { getSupabase, type Surface } from '@/lib/supabase';
+import { parseSide, parseSideScope, type Side, type SideScope } from './lib/battle';
 import { fetchGameLeaderboard } from './rpc';
 import { bingoSize, isProofKind, lineBonus, type BingoSize, type GameStatus, type LeaderRow, type ProofKind } from './lib/games';
 import type { MyProof } from './lib/proofs';
@@ -24,6 +25,7 @@ export interface BingoRow {
   displayName: string;
   lines: number;
   isMe: boolean;
+  side: Side | null;
 }
 
 export interface ProofGame {
@@ -35,6 +37,7 @@ export interface ProofGame {
   size: BingoSize;
   lineBonus: number;
   updatedAt: string;
+  sideScope: SideScope;
   prompts: ProofPrompt[];
   leaderboard: LeaderRow[];
   bingo: BingoRow[];
@@ -43,7 +46,7 @@ export interface ProofGame {
 export async function fetchBingoLines(surface: Surface, gameId: string, limit = 10): Promise<BingoRow[]> {
   const { data, error } = await getSupabase(surface).rpc('game_bingo_lines', { p_game: gameId, p_limit: limit });
   if (error) throw error;
-  return data.map((r) => ({ rank: Number(r.rank), displayName: r.display_name, lines: Number(r.lines), isMe: r.is_me }));
+  return data.map((r) => ({ rank: Number(r.rank), displayName: r.display_name, lines: Number(r.lines), isMe: r.is_me, side: parseSide(r.side) }));
 }
 
 /** Every hunt and bingo game this identity may read, with its opened prompts and standings. */
@@ -51,7 +54,7 @@ export async function fetchProofGames(surface: Surface, projectId: string): Prom
   const supabase = getSupabase(surface);
   const games = await supabase
     .from('games')
-    .select('id, title, kind, status, event_id, config, updated_at')
+    .select('id, title, kind, status, event_id, config, updated_at, side_scope')
     .eq('project_id', projectId)
     .in('kind', ['scavenger_hunt', 'bingo'])
     .order('created_at');
@@ -86,6 +89,7 @@ export async function fetchProofGames(surface: Surface, projectId: string): Prom
             size: bingoSize(g.config),
             lineBonus: lineBonus(g.config),
             updatedAt: g.updated_at,
+            sideScope: parseSideScope(g.side_scope),
             prompts,
             leaderboard,
             bingo,

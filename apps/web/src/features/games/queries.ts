@@ -1,5 +1,6 @@
 import { getSupabase } from '@/lib/supabase';
 import type { Json, Tables, TablesInsert } from '@/types/database';
+import type { SideScope } from './lib/battle';
 import type { GameKind } from './lib/games';
 
 export type GameRow = Tables<'games'>;
@@ -20,6 +21,8 @@ export interface GameForm {
   kind: GameKind;
   eventId: string | null;
   showOnWall: boolean;
+  /** 'both' = head-to-head; a side tag makes the round playable by that side only. */
+  sideScope: SideScope;
   /** Bingo's card size and line bonus; `{}` for every other kind. */
   config: { [key: string]: Json | undefined };
 }
@@ -27,7 +30,7 @@ export interface GameForm {
 /** Inserts a draft when `id` is null, otherwise updates that row. Returns the row id. */
 export async function saveGame(id: string | null, projectId: string, form: GameForm): Promise<string> {
   const table = getSupabase('hq').from('games');
-  const fields = { title: form.title, event_id: form.eventId, show_on_wall: form.showOnWall, config: form.config };
+  const fields = { title: form.title, event_id: form.eventId, show_on_wall: form.showOnWall, side_scope: form.sideScope, config: form.config };
   const { data, error } = id
     ? await table.update(fields).eq('id', id).select('id').single()
     : await table.insert({ ...fields, project_id: projectId, kind: form.kind }).select('id').single();
