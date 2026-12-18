@@ -3264,6 +3264,33 @@ export type Database = {
           },
         ]
       }
+      v_photo_review_counts: {
+        Row: {
+          cull_status: Database["public"]["Enums"]["cull_status"] | null
+          event_id: string | null
+          photos: number | null
+          project_id: string | null
+          review_status: Database["public"]["Enums"]["review_status"] | null
+          shooter_name: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "photos_event_id_project_id_fkey"
+            columns: ["event_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id", "project_id"]
+          },
+          {
+            foreignKeyName: "photos_event_id_project_id_fkey"
+            columns: ["event_id", "project_id"]
+            isOneToOne: false
+            referencedRelation: "v_catering_headcount"
+            referencedColumns: ["event_id", "project_id"]
+          },
+        ]
+      }
       v_proof_queue_counts: {
         Row: {
           game_id: string | null
@@ -3545,6 +3572,14 @@ export type Database = {
         Returns: undefined
       }
       set_my_guest_side: { Args: { p_side: string }; Returns: undefined }
+      set_photo_review: {
+        Args: {
+          p_ids: string[]
+          p_project: string
+          p_status: Database["public"]["Enums"]["review_status"]
+        }
+        Returns: number
+      }
       set_side_battle: {
         Args: {
           p_finale: boolean

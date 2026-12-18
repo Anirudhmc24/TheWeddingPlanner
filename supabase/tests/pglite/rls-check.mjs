@@ -2277,5 +2277,183 @@ await as(OWNER, false, async () => {
   ok((await db.query(`select relrowsecurity r from pg_class where oid = 'public.project_join_links'::regclass`)).rows[0].r === true, 'project_join_links has row level security enabled');
 }
 
+// --- Phase 9: HQ photo review (030) ---------------------------------------------------------------------------
+const PLANNER = '10000000-0000-4000-8000-0000000000f9';
+const STAFF = '10000000-0000-4000-8000-0000000000fa';
+await db.query(`insert into auth.users (id, email) values ($1, 'planner9@example.com'), ($2, 'staff9@example.com')`, [PLANNER, STAFF]);
+await db.query(`insert into organization_members (org_id, user_id, role) values ($1, $2, 'planner'), ($1, $3, 'staff')`, [ORG, PLANNER, STAFF]);
+const P9 = (i) => `40000000-0000-4000-8000-0000000000c${i}`;
+const mk9 = async (i, event, withObjects = true) => {
+  const [g, t] = proPaths(P9(i), event);
+  await sup(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb, face_count)
+    values ($1, $2, $3, $4, $5, $6, 1)`, [P9(i), P, event, String(i).repeat(64), g, t]);
+  if (withObjects) await sup(`insert into storage.objects (bucket_id, name) values ('event-media', $1), ('event-media', $2)`, [g, t]);
+};
+await mk9(1, EV); await mk9(2, EV); await mk9(3, EV, false); await mk9(4, PRIV2);
+const st9 = async (i) => (await sup(`select review_status, published_at, reviewed_by from photos where id = $1`, [P9(i)]))[0];
+const upd9 = (i, set) => `update photos set ${set} where id = '${P9(i)}'`;
+
+// staff review one photo at a time; the server stamps who and when
+await as(OWNER, false, async () => {
+  ok(await updatedRows(upd9(1, `review_status = 'published'`)) === 1, 'owner publishes a pending photo');
+});
+{
+  const s = await st9(1);
+  ok(s.review_status === 'published' && s.published_at !== null && s.reviewed_by === OWNER, 'publishing stamps published_at and reviewed_by');
+}
+await as(PLANNER, false, async () => {
+  ok(await updatedRows(upd9(1, `review_status = 'hidden'`)) === 1, 'planner hides a published photo');
+});
+{
+  const s = await st9(1);
+  ok(s.review_status === 'hidden' && s.published_at === null && s.reviewed_by === PLANNER, 'hiding clears published_at and records the reviewer');
+}
+await as(STAFF, false, async () => {
+  ok(await updatedRows(upd9(1, `review_status = 'pending'`)) === 1, 'staff restores a hidden photo to waiting');
+  ok(await updatedRows(upd9(1, `review_status = 'published'`)) === 1, 'staff publishes it again');
+});
+
+// the guard: only the review status moves, along the allowed transitions
+await as(OWNER, false, async () => {
+  ok(await failsWith('22023', upd9(2, `reviewed_by = '${STRANGER}'`)), 'a reviewer cannot be spoofed');
+  ok(await failsWith('22023', upd9(2, `published_at = now()`)), 'published_at cannot be set by hand');
+  ok(await failsWith('22023', upd9(2, `cull_status = 'reject'`)), 'HQ cannot change the cull verdict');
+  ok(await failsWith('22023', upd9(2, `face_count = 9`)), 'HQ cannot change face_count');
+  ok(await failsWith('22023', upd9(2, `blink_score = 0.9`)), 'HQ cannot change blink_score');
+  ok(await failsWith('22023', upd9(2, `review_status = 'rejected'`)), 'HQ cannot set a photo to rejected');
+  ok(await failsWith('22023', upd9(1, `review_status = 'pending'`)), 'a published photo cannot jump back to waiting (hide it first)');
+  ok(await failsWith('P0001', upd9(3, `review_status = 'published'`)), 'a photo whose upload has not finished cannot be published');
+  ok((await st9(3)).review_status === 'pending', 'the unfinished photo stays waiting');
+});
+
+// bulk review
+const rpc9 = (ids, status, project = P) => [`select set_photo_review($1, $2::uuid[], $3::public.review_status) n`, [project, ids, status]];
+const bulk = async (ids, status) => Number((await db.query(...rpc9(ids, status))).rows[0].n);
+await as(OWNER, false, async () => {
+  ok(await failsWith('P0001', ...rpc9([P9(1), P9(2), P9(3), P9(4)], 'published')), 'bulk publish with an unfinished upload fails as a whole');
+  ok((await st9(2)).review_status === 'pending' && (await st9(4)).review_status === 'pending', 'and nothing in the batch was published');
+  ok(await bulk([P9(2), P9(4)], 'published') === 2, 'bulk publish moves finished photos (P9(1) was already published, so it is a no-op)');
+  ok(await bulk([P9(1), P9(2), P9(4)], 'published') === 0, 'publishing again moves nothing');
+  ok(await failsWith('22023', ...rpc9(['40000000-0000-4000-8000-0000000000ff'], 'hidden')), 'an unknown photo id fails the call');
+  ok(await failsWith('22023', ...rpc9([P9(3), P9(1)], 'pending')), 'a batch containing a photo that cannot be restored fails as a whole');
+  ok((await st9(1)).review_status === 'published', 'and the valid photo in that batch did not move');
+  ok(await failsWith('22023', ...rpc9([], 'published')), 'bulk review needs at least one photo');
+  ok(await failsWith('22023', `select set_photo_review($1, array(select gen_random_uuid() from generate_series(1, 501)), 'published')`, [P]), 'bulk review is capped at 500 photos');
+  ok(await failsWith('22023', ...rpc9([P9(1)], 'rejected')), 'bulk review cannot set rejected');
+  ok(await failsWith('42501', ...rpc9([P9(1)], 'hidden', '00000000-0000-4000-8000-0000000009ff')), 'bulk review of an unknown project is refused');
+  ok(await bulk([P9(2)], 'hidden') === 1 && await bulk([P9(2)], 'pending') === 1 && await bulk([P9(2)], 'published') === 1, 'hide, restore and publish work in bulk');
+  ok(await bulk([P9(2)], 'hidden') === 1 && (await st9(2)).published_at === null && (await st9(2)).reviewed_by === OWNER, 'a hidden photo records who hid it and has no publish time');
+  ok(await bulk([P9(2)], 'pending') === 1 && (await st9(2)).reviewed_by === null && (await st9(2)).published_at === null, 'restoring to waiting clears the reviewer and the publish time');
+  ok(await bulk([P9(2)], 'published') === 1, 'it can be published again');
+});
+// P9(1), P9(2), P9(4) published; P9(3) waiting
+
+// who may call the bulk RPC
+for (const [who, uid, anon] of [
+  ['viewer', VIEWER, false], ['family', FAMILY, false], ['client_admin', CLIENT, false], ['anonymous "owner"', ROGUE, true],
+  ['invited guest', DEV_A, true], ['uninvited guest', DEV_E, true], ['walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true],
+  ['owner of another organisation', OUTSIDER, false], ['stranger', STRANGER, true],
+]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('42501', ...rpc9([P9(1)], 'hidden')), `${who} cannot call set_photo_review`);
+  });
+}
+ok((await st9(1)).review_status === 'published', 'no refused caller changed a photo');
+
+// client roles see published photos only, rows and bytes
+const [g1, t1] = proPaths(P9(1)); const [g3] = proPaths(P9(3)); const [g4] = proPaths(P9(4), PRIV2);
+const seeable = async (path) => (await db.query(`select private.can_read_event_media($1) v`, [path])).rows[0].v;
+const p9count = async () => count(`select count(*) n from photos where id = any($1::uuid[])`, [[P9(1), P9(2), P9(3), P9(4)]]);
+await as(OWNER, false, async () => {
+  ok(await p9count() === 4, 'owner reads every photo, waiting ones included');
+  ok(await seeable(g3), 'owner opens the bytes of a waiting photo');
+});
+for (const [who, uid] of [['viewer', VIEWER], ['family', FAMILY], ['client_admin', CLIENT]]) {
+  await as(uid, false, async () => {
+    ok(await p9count() === 3, `${who} reads published photos only`);
+    ok(await count(`select count(*) n from photos where id = $1`, [P9(3)]) === 0, `${who} cannot read a waiting photo`);
+    ok(await seeable(g1) && await seeable(t1), `${who} opens a published photo's bytes`);
+    ok(!(await seeable(g3)), `${who} cannot open a waiting photo's bytes`);
+    ok(await updatedRows(`update photos set review_status = 'hidden'`) === 0, `${who} cannot hide photos`);
+  });
+}
+await as(PLANNER, false, async () => { await db.query(upd9(2, `review_status = 'hidden'`)); });
+await as(VIEWER, false, async () => {
+  ok(await p9count() === 2, 'a hidden photo disappears from clients');
+  ok(!(await seeable(proPaths(P9(2))[0])), 'and so do its bytes');
+});
+await as(OWNER, false, async () => {
+  ok(await p9count() === 4, 'staff still see the hidden photo');
+  ok(await seeable(proPaths(P9(2))[0]) && await seeable(proPaths(P9(2))[1]), 'staff still open the bytes of a hidden photo (thumbnails for review)');
+});
+
+// guests, walk-ins, displays and other tenants never read a pro photo, published or not
+for (const [who, uid, anon] of [
+  ['anonymous "owner"', ROGUE, true], ['invited guest', DEV_A, true], ['guest of the private event', DEV_F, true],
+  ['uninvited guest', DEV_E, true], ['walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true],
+  ['owner of another organisation', OUTSIDER, false], ['stranger', STRANGER, true],
+]) {
+  await as(uid, anon, async () => {
+    ok(await p9count() === 0, `${who} reads no photo rows`);
+    ok(!(await seeable(g1)) && !(await seeable(t1)), `${who} cannot open a published pro photo`);
+    ok(!(await seeable(g4)), `${who} cannot open a published private-event pro photo`);
+    ok(await fails(`select count(*) n from v_photo_review_counts`) || await count(`select count(*) n from v_photo_review_counts`) === 0, `${who} gets no review counts`);
+  });
+}
+
+// the Photo Vault gate: waiting, hidden and private-event photos never reach match_my_photos
+const consent9 = async (guest) => {
+  const c = (await sup(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true) returning id`, [P, guest]))[0].id;
+  await sup(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`, [guest, P, c, emb(0)]);
+};
+await consent9(GUEST); await consent9(GUEST_B);
+for (const i of [1, 3, 4]) {
+  await sup(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding) values ($1, $2, $3, '{0,0,1,1}', $4)`, [P9(i), P, i === 4 ? PRIV2 : EV, emb(0.05)]);
+}
+const mine9 = [1, 2, 3, 4].map(P9);   // earlier phases left other published photos with faces; only this block's are judged
+const matched = async () => (await db.query(`select photo_id from match_my_photos(false, 0.0)`)).rows.map((r) => r.photo_id).filter((id) => mine9.includes(id)).sort();
+await as(DEV_E, true, async () => {
+  const m = await matched();
+  ok(m.length === 1 && m[0] === P9(1), 'an enrolled guest matches only the published photo of a public event');
+  ok(!m.includes(P9(3)), 'a waiting photo never reaches match_my_photos');
+  ok(!m.includes(P9(4)), 'a published photo of an invitation-only event never reaches an uninvited guest');
+});
+await as(DEV_F, true, async () => {
+  const m = await matched();
+  ok(m.length === 2 && m.includes(P9(1)) && m.includes(P9(4)), 'a guest invited to the private event matches its published photo too');
+});
+await as(OWNER, false, async () => { await db.query(upd9(1, `review_status = 'hidden'`)); });
+await as(DEV_E, true, async () => { ok((await matched()).length === 0, 'hiding a photo removes it from the vault at once'); });
+await as(OWNER, false, async () => { await db.query(upd9(1, `review_status = 'pending'`)); });
+await as(DEV_E, true, async () => { ok((await matched()).length === 0, 'a restored (waiting) photo stays out of the vault'); });
+await as(WD(3), true, async () => { ok((await matched()).length === 0, 'a walk-in matches nothing (no consent, no enrollment)'); });
+await as(DISPLAY_DEV, true, async () => { ok(await failsWith('28000', `select * from match_my_photos()`), 'a TV display cannot call match_my_photos'); });
+
+// counts view and hygiene
+{
+  const own = await as(OWNER, false, async () => count(`select coalesce(sum(photos), 0) n from v_photo_review_counts where project_id = $1`, [P]));
+  const cli = await as(CLIENT, false, async () => count(`select coalesce(sum(photos), 0) n from v_photo_review_counts where project_id = $1`, [P]));
+  const pubCount = await count(`select count(*) n from photos where project_id = $1 and review_status = 'published'`, [P]);
+  ok(own === await count(`select count(*) n from photos where project_id = $1`, [P]), 'owner counts every photo');
+  ok(cli === pubCount, 'a client role counts published photos only');
+  const h = (await db.query(`select (select c.reloptions @> array['security_invoker=true'] from pg_class c where c.oid = 'public.v_photo_review_counts'::regclass) inv,
+    has_table_privilege('anon', 'public.v_photo_review_counts', 'select') a,
+    has_table_privilege('authenticated', 'public.v_photo_review_counts', 'select') b,
+    has_function_privilege('anon', 'public.set_photo_review(uuid, uuid[], public.review_status)', 'execute') c,
+    has_function_privilege('authenticated', 'private.photo_review_guard()', 'execute') d,
+    has_function_privilege('anon', 'private.photo_review_guard()', 'execute') e,
+    has_function_privilege('anon', 'public.match_my_photos(boolean, real, int)', 'execute') f`)).rows[0];
+  ok(h.inv === true && !h.a && h.b, 'v_photo_review_counts is security_invoker, closed to anon, open to signed-in users');
+  ok(!h.c, 'anon cannot execute set_photo_review');
+  ok(!h.d && !h.e, 'the review guard is not executable by clients');
+  ok(!h.f, 'anon cannot execute match_my_photos');
+  const unsafe = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.proname in ('photo_review_guard', 'can_read_event_media', 'set_photo_review', 'match_my_photos') and n.nspname in ('public', 'private')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(unsafe.length === 0, 'every Phase 9 function pins search_path to empty');
+  ok((await db.query(`select count(*)::int n from pg_policies where tablename = 'photos' and policyname = 'hq_read' and qual like '%published%'`)).rows[0].n === 1,
+    'the photos read policy is the published-only one');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
