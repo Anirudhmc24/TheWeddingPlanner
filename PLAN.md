@@ -100,6 +100,17 @@ Do one phase per session, then `npm run verify`, commit, and `/clear`. Every pha
 - [x] TV: read-only battle slide, finale banner that never outranks an open question, side badges on standings
 - **Gate:** vitest 496/496 ✔ · test:db ✔ (737 checks incl. the one-time pick, locked sides, trigger past RLS, hard gate on answers and proof replacement, HQ review and share toggles never blocked, unchanged-side saves keep `side_chosen_at`, `side_standings` exact totals per scope with no ids, bingo bonus counted once, finale kept or cleared, cross-project and anonymous denial) · typecheck ✔ · build ✔ · `npm run verify` ✔ · `rls-privacy-audit` ✔ · browser check with mocked Supabase ✔ (84 checks: guest 360 px, HQ owner and viewer 1280×800, TV 1920×1080; zero console errors, no overflow, tabs ≥ 44 px with no wrapping) · pgTAP ⏳ (no Docker; `014_side_battle.test.sql`, 24 assertions, written, not run) · real phone and real TV wall ✔ (checked by the owner, 2026-12-18) · **Still pending:**  the earlier iPhone Safari, installed-iPhone push, real-app UPI and pgTAP `011`–`013` items.
 
+## Phase 7d: Walk-in join for unlisted guests (optional, good to have; not started)
+Why: today a guest session needs a personal invite link, so someone not on the list can't play. HQ can add them by hand (Guests → Add guest → Issue invite links); this phase lets walk-ins join themselves.
+- [ ] Plan it first (one session) and settle the open questions below before any migration
+- [ ] Per-project join code (reusable, HQ can rotate or switch it off), shown to HQ as a link and QR; stored only as sha256
+- [ ] One guarded function that creates the guest plus its session (`search_path = ''`, auth check first, rate limited, revoked from `public, anon`); never writes business tables beyond the guest
+- [ ] Walk-ins are flagged as self-joined in HQ Guests; HQ can review, merge into a household, or remove them
+- [ ] Games and the Bride/Groom picker work for them (no household, so the picker shows while the battle is on); RSVP, photos, gifts access to be decided
+- [ ] pglite + pgTAP cases: a disabled or rotated code is refused, rate limit holds, a walk-in can't read other guests or HQ data, flood of joins is capped
+- [ ] Browser check at 360px; update ARCHITECTURE §4.4/§5/§12
+- **Open questions:** games-only or full guest access? Name only, or a phone number too? Per-event or per-project code? Do walk-ins count in the battle totals from the start? What is the join cap?
+
 ## Phase 8: Media worker ingest
 - [ ] `ftp_server.py` (TLS_FTPHandler, credential authorizer with argon2, per-credential jail, passive range), CLI `worker.cli create-credential`
 - [ ] `pipeline.py` stages + pytest fixtures (good JPEG, truncated JPEG, duplicate, blurred, eyes-closed, `.cube` identity LUT)
