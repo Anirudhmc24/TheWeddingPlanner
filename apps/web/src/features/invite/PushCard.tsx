@@ -3,12 +3,11 @@ import { useInvite } from './InviteContext';
 import { disablePush, enablePush, loadPushState, type PushState } from './push-queries';
 import { Card } from './ui/kit';
 import { guestButton, guestButtonQuiet } from './ui/styles';
-
-const DISMISSED_KEY = 'wh-push-card-dismissed';
+import { PUSH_CARD_DISMISSED_KEY, useInstallBanner } from './useInstallBanner';
 
 function readDismissed(): boolean {
   try {
-    return localStorage.getItem(DISMISSED_KEY) === '1';
+    return localStorage.getItem(PUSH_CARD_DISMISSED_KEY) === '1';
   } catch {
     return false;
   }
@@ -21,6 +20,7 @@ export function PushCard() {
   const [dismissed, setDismissed] = useState(readDismissed);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const install = useInstallBanner();
 
   useEffect(() => {
     let active = true;
@@ -51,7 +51,7 @@ export function PushCard() {
   function dismiss() {
     setDismissed(true);
     try {
-      localStorage.setItem(DISMISSED_KEY, '1');
+      localStorage.setItem(PUSH_CARD_DISMISSED_KEY, '1');
     } catch {
       // Private mode: the card comes back next visit.
     }
@@ -71,23 +71,20 @@ export function PushCard() {
     );
   }
 
-  if (dismissed) return null;
+  // One ask at a time: the install banner goes first, and it carries the iPhone "Add to Home Screen" tip.
+  if (dismissed || state === 'needs-install' || install.kind !== 'hidden' || install.dismissedNow) return null;
 
   return (
     <Card>
       <h3 className="font-display text-xl leading-snug">Get live updates</h3>
       <p className="mt-1 text-muted text-pretty">
-        {state === 'needs-install'
-          ? 'If a time changes or a bus is running late, we can tell you right away. On an iPhone, first tap Share, then “Add to Home Screen”, and open your invitation from there.'
-          : 'If a time changes or a bus is running late, we can tell you right away.'}
+        If a time changes or a bus is running late, we can tell you right away.
       </p>
       {failed ? <p role="alert" className="mt-2 text-danger">That didn’t work. Please try again.</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        {state === 'available' ? (
-          <button type="button" className={guestButton} disabled={pending} onClick={() => void change(() => enablePush(token))}>
-            {pending ? 'One moment…' : 'Keep me posted'}
-          </button>
-        ) : null}
+        <button type="button" className={guestButton} disabled={pending} onClick={() => void change(() => enablePush(token))}>
+          {pending ? 'One moment…' : 'Keep me posted'}
+        </button>
         <button type="button" className={guestButtonQuiet} onClick={dismiss}>Not now</button>
       </div>
     </Card>

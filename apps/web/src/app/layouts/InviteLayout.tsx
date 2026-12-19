@@ -1,4 +1,5 @@
 import { Link, Navigate, Outlet, useLocation } from 'react-router';
+import { InstallBanner } from '@/features/invite/InstallBanner';
 import { AnnouncementSlot, LiveAnnouncementsProvider } from '@/features/invite/LiveAnnouncements';
 import { useInvite } from '@/features/invite/InviteContext';
 import { sectionAllowed } from '@/features/invite/lib/join';
@@ -40,6 +41,7 @@ export function InviteLayout() {
       </header>
 
       <AnnouncementSlot />
+      <InstallBanner />
 
       <main className="mx-auto max-w-xl px-5 pt-4 pb-32">
         <Outlet />

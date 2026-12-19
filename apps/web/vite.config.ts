@@ -3,6 +3,30 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import type { Plugin } from 'vite';
+import { isIosDevice, manifestHref } from './src/app/pwa/manifest';
+
+/**
+ * vite-plugin-pwa writes a static link to the planner manifest into index.html. Guests must never be
+ * offered that app, so the link is replaced by a script that picks the manifest for the page's path
+ * while the document is still being parsed.
+ */
+function manifestByRoute(): Plugin {
+  const script = `(function(){var ios=(${isIosDevice.toString()})(navigator.userAgent,navigator.platform,navigator.maxTouchPoints);var href=(${manifestHref.toString()})(location.pathname,ios);if(href){var l=document.createElement('link');l.rel='manifest';l.setAttribute('href',href);document.head.appendChild(l);}})();`;
+  return {
+    name: 'wh-manifest-by-route',
+    apply: 'build',
+    enforce: 'post',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        const stripped = html.replace(/<link rel="manifest"[^>]*>/, '');
+        if (stripped === html) throw new Error('expected vite-plugin-pwa to have injected a manifest link');
+        return stripped.replace('</head>', `<script>${script}</script></head>`);
+      },
+    },
+  };
+}
 
 export default defineConfig({
   resolve: {
@@ -53,5 +77,6 @@ export default defineConfig({
         },
       },
     }),
+    manifestByRoute(),
   ],
 });

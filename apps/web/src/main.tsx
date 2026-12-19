@@ -3,11 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { RouterProvider } from 'react-router';
 import { registerSW } from 'virtual:pwa-register';
 import { router } from './app/router';
+import { installStore } from './app/pwa/install-store';
 import { updateStore } from './app/pwa/update-store';
 import './styles/index.css';
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('#root missing from index.html');
+
+// Before the first render: beforeinstallprompt can fire while the invitation is still loading.
+installStore.start(window.location.pathname);
 
 createRoot(rootEl).render(
   <StrictMode>

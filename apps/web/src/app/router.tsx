@@ -28,6 +28,7 @@ const TasksPage = lazy(() => import('@/features/tasks/TasksPage'));
 const DecisionsPage = lazy(() => import('@/features/decisions/DecisionsPage'));
 const IntakePage = lazy(() => import('@/features/intake/IntakePage'));
 const JoinPage = lazy(() => import('@/features/invite/JoinPage'));
+const OpenInvitePage = lazy(() => import('@/features/invite/OpenInvitePage'));
 
 const AnnouncementsPage = lazy(() => import('@/features/announcements/AnnouncementsPage'));
 const GamesPage = lazy(() => import('@/features/games/GamesPage'));
@@ -184,6 +185,12 @@ export const router = createBrowserRouter([
   },
   // GET fallback when the service worker is not yet installed (it handles the POST).
   { path: '/share-target', element: <Navigate to="/hq/intake?shared=1" replace /> },
+  // The installed guest app's start page. A static path outranks :token, so 'open' is never claimed.
+  {
+    path: '/invite/open',
+    element: <InviteRoot />,
+    children: [{ index: true, element: <Page><OpenInvitePage /></Page> }],
+  },
   {
     path: '/invite/:token',
     element: <InviteRoot />,

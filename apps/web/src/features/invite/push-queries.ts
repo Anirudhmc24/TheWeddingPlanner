@@ -2,6 +2,7 @@ import { paths } from '@/app/paths';
 import { readPublicEnv } from '@/lib/env';
 import { getSupabase } from '@/lib/supabase';
 import { pushTarget } from '@/shared/push-target';
+import { runningStandalone } from './lib/install';
 import { base64UrlToBytes, pushAvailability, sameApplicationServerKey, type PushAvailability } from './lib/push';
 
 export type PushState = PushAvailability | 'on';
@@ -14,7 +15,7 @@ function availability(): PushAvailability {
     permission: 'Notification' in window ? Notification.permission : null,
     // iPadOS reports itself as a Mac, but a Mac has no touch points.
     isIos: /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1),
-    isStandalone: window.matchMedia('(display-mode: standalone)').matches,
+    isStandalone: runningStandalone(),
   });
 }
 

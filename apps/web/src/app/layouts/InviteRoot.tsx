@@ -1,20 +1,17 @@
 import { useEffect } from 'react';
-import { Outlet } from 'react-router';
+import { Outlet, useLocation } from 'react-router';
+import { applyManifest } from '../pwa/apply-manifest';
+import { isIosDevice, manifestHref } from '../pwa/manifest';
 import { UpdatePrompt } from '../pwa/UpdatePrompt';
 
 /** Theme root for /invite/:token/*. Also hosts the loading / invalid-link fallback screens. */
 export function InviteRoot() {
-  // The app manifest starts at /hq. A guest who adds their invitation to the home screen
-  // (required for push on iPhone) needs one without a start_url, so the icon opens the invite.
-  useEffect(() => {
-    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-    if (!link) return;
-    const previous = link.href;
-    link.href = '/invite.webmanifest';
-    return () => {
-      link.href = previous;
-    };
-  }, []);
+  const { pathname } = useLocation();
+  const href = manifestHref(pathname, isIosDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints));
+
+  // index.html already picked this for the first page; this covers in-app navigation (/join → /invite).
+  useEffect(() => applyManifest(href), [href]);
+  useEffect(() => () => applyManifest('/manifest.webmanifest'), []);
 
   return (
     <div data-theme="invite" className="min-h-dvh bg-bg font-sans text-fg">

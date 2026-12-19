@@ -5,6 +5,7 @@ import { parseBrandConfig } from '@/lib/brand';
 import { InviteContext, type InviteValue } from './InviteContext';
 import { InviteNotice } from './InviteNotice';
 import { classifyClaimError } from './lib/claim';
+import { forgetInviteToken, rememberInviteToken } from './lib/last-invite-store';
 import { forgetWalkInToken } from './lib/walk-in-store';
 import { claimInvite, ensureAnonymousSession, fetchGuestAccess, fetchGuestProject } from './queries';
 
@@ -40,12 +41,16 @@ export function InviteBootstrap() {
       return { token, claim, project, brand: parseBrandConfig(project.brand_config), walkIn: access.walkIn } satisfies InviteValue;
     })()
       .then((value) => {
+        rememberInviteToken(token);
         if (active) setState({ status: 'ready', value });
       })
       .catch((error: unknown) => {
         const failure = classifyClaimError(error);
         // A walk-in whose link was revoked must be able to scan the venue code again.
-        if (failure === 'invalid') forgetWalkInToken();
+        if (failure === 'invalid') {
+          forgetWalkInToken();
+          forgetInviteToken(token);
+        }
         if (active) setState({ status: failure });
       });
     return () => {
@@ -59,7 +64,7 @@ export function InviteBootstrap() {
     case 'invalid':
       return (
         <InviteNotice title="This invitation link isn’t working">
-          It may be incomplete or no longer active. Please ask the family to send it to you again.
+          It may be incomplete or no longer active. Open your personal link or scan your QR code again, or ask the family to send it to you.
         </InviteNotice>
       );
     case 'retry':

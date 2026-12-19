@@ -101,6 +101,8 @@ export const paths = {
     section === 'home'
       ? `/invite/${encodeURIComponent(token)}`
       : `/invite/${encodeURIComponent(token)}/${section}`,
+  /** Where the installed guest app starts; it forwards to the last invitation opened on the device. */
+  inviteOpen: () => '/invite/open',
   /** The venue QR: a walk-in joins here with the project's join code. */
   join: (code: string) => `/join/${encodeURIComponent(code)}`,
   tv: (projectSlug: string, displayKey?: string) =>
