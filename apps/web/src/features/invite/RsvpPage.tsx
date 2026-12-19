@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Icon } from '@/app/ui/icons';
 import { useAsync } from '@/lib/useAsync';
 import { useInvite } from './InviteContext';
 import {
@@ -124,18 +125,26 @@ function MemberReply({ eventId, member, initial }: { eventId: string; member: Ho
     <li className="space-y-3 py-4 last:pb-0">
       <p className="font-medium [overflow-wrap:anywhere]">{name}</p>
       <div role="group" aria-label={`Reply for ${name}`} className="grid grid-cols-2 gap-2">
-        {CHOICES.map((c) => (
-          <button
-            key={c.value}
-            type="button"
-            className={guestChip(draft.choice === c.value)}
-            aria-pressed={draft.choice === c.value}
-            disabled={busy}
-            onClick={() => void commit({ ...draft, choice: c.value })}
-          >
-            {c.label}
-          </button>
-        ))}
+        {CHOICES.map((c) => {
+          const selected = draft.choice === c.value;
+          return (
+            <button
+              key={c.value}
+              type="button"
+              className={`flex min-h-24 flex-col items-center justify-center gap-2 rounded-control border-2 px-3 py-3 font-medium disabled:opacity-60 ${
+                selected ? 'border-accent bg-accent/10 ring-2 ring-accent/30' : 'border-line bg-panel'
+              }`}
+              aria-pressed={selected}
+              disabled={busy}
+              onClick={() => void commit({ ...draft, choice: c.value })}
+            >
+              <span className={`flex size-8 items-center justify-center rounded-full ${selected ? 'bg-accent text-accent-fg' : 'bg-well text-muted'}`}>
+                <Icon name={c.value === 'going' ? 'check' : 'cross'} />
+              </span>
+              {c.label}
+            </button>
+          );
+        })}
       </div>
 
       {draft.choice === 'going' ? (

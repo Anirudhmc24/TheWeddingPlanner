@@ -14,9 +14,12 @@ export function InviteRoot() {
   useEffect(() => () => applyManifest('/manifest.webmanifest'), []);
 
   return (
-    <div data-theme="invite" className="min-h-dvh bg-bg font-sans text-fg">
-      <Outlet />
-      <UpdatePrompt className="inset-x-4 bottom-24 justify-between" />
+    <div data-theme="invite" className="min-h-dvh bg-bg font-sans text-fg sm:bg-well">
+      {/* On a wide screen the invitation is one framed column, like a card on a table. */}
+      <div className="invite-paper mx-auto min-h-dvh max-w-lg sm:border-x sm:border-line">
+        <Outlet />
+      </div>
+      <UpdatePrompt className="inset-x-4 top-3 justify-between sm:mx-auto sm:max-w-md" />
     </div>
   );
 }

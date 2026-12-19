@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { paths } from '@/app/paths';
-import { ErrorLine, Field, Loading, Section } from '@/app/ui/layout';
+import { EmptyState, ErrorLine, Field, Initials, KpiStrip, Loading, PageHeader, Section } from '@/app/ui/layout';
 import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
 import { listEvents, listVenues, type EventRow } from '@/features/hq-events/queries';
 import { parseBrandConfig } from '@/lib/brand';
@@ -49,18 +49,26 @@ export function GuestsPage() {
 
   return (
     <div className="space-y-3">
-      <header className="flex items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-base font-semibold">Guests</h1>
-          <p className="text-muted">
-            {book.data ? `${book.data.guests.length} guests in ${book.data.households.length} households` : 'Guest list, invitations and travel'}
-          </p>
-        </div>
-        <div className="flex gap-1">
-          <button type="button" className={tab === 'guests' ? hqButtonPrimary : hqButtonQuiet} aria-pressed={tab === 'guests'} onClick={() => setTab('guests')}>Guest list</button>
-          <button type="button" className={tab === 'travel' ? hqButtonPrimary : hqButtonQuiet} aria-pressed={tab === 'travel'} onClick={() => setTab('travel')}>Travel requests</button>
-        </div>
-      </header>
+      <PageHeader
+        title="Guests"
+        description="Guest list, invitations and travel"
+        action={
+          <div className="flex gap-1">
+            <button type="button" className={tab === 'guests' ? `${hqButtonQuiet} bg-well! font-semibold` : hqButtonQuiet} aria-pressed={tab === 'guests'} onClick={() => setTab('guests')}>Guest list</button>
+            <button type="button" className={tab === 'travel' ? `${hqButtonQuiet} bg-well! font-semibold` : hqButtonQuiet} aria-pressed={tab === 'travel'} onClick={() => setTab('travel')}>Travel requests</button>
+          </div>
+        }
+      />
+      {book.data ? (
+        <KpiStrip
+          items={[
+            { label: 'Guests', value: book.data.guests.length },
+            { label: 'Households', value: book.data.households.length },
+            { label: 'Walk-ins', value: book.data.guests.filter((x) => x.self_joined_at !== null).length },
+            { label: 'No phone', value: book.data.guests.filter((x) => !x.phone).length },
+          ]}
+        />
+      ) : null}
 
       <ErrorLine message={book.error ?? events.error} />
       {!book.data || !events.data ? (
@@ -209,7 +217,8 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
                 <td className="px-2">
                   {editable ? <input type="checkbox" aria-label={`Select ${guest.full_name}`} checked={selected.has(guest.id)} onChange={() => toggle(guest.id)} /> : null}
                 </td>
-                <td className="pr-3">
+                <td className="pr-3 whitespace-nowrap">
+                  <span className="mr-2 align-middle"><Initials name={guest.full_name} /></span>
                   {guest.full_name}
                   {guest.self_joined_at !== null ? (
                     <span className="ml-1 rounded-card border border-line px-1 text-xs text-muted" title="Joined with the venue code: Games, Camera and Wishes only">Walk-in</span>
@@ -270,7 +279,13 @@ function GuestList({ book, events, editable, reload }: { book: GuestBook; events
             ))}
             {visible.length === 0 ? (
               <tr className="border-t border-line">
-                <td colSpan={8 + privateEvents.length} className="px-2 py-2 text-muted">No guests here yet.</td>
+                <td colSpan={8 + privateEvents.length}>
+                  <EmptyState
+                    icon="guests"
+                    note="No guests here yet."
+                    action={editable ? <button type="button" className={hqButtonQuiet} onClick={() => setEditing('new')}>Add the first guest</button> : null}
+                  />
+                </td>
               </tr>
             ) : null}
           </tbody>

@@ -53,7 +53,7 @@ export function LiveAnnouncementsProvider({ projectId, children }: { projectId: 
 export function AnnouncementSlot() {
   const announcement = bannerFor(useContext(FeedContext));
   return (
-    <div aria-live="polite" aria-label="Live announcements" className="sticky top-0 z-20">
+    <div role="region" aria-live="polite" aria-label="Live announcements" className="sticky top-0 z-20">
       {announcement ? (
         <div role="status" className="bg-accent px-5 py-3 text-accent-fg">
           <p className="font-display text-lg leading-snug [overflow-wrap:anywhere]">{announcement.title}</p>

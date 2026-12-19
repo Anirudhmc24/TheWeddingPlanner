@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Badge, ErrorLine, Field, Loading } from '@/app/ui/layout';
+import { Badge, ErrorLine, Field, KpiStrip, Loading, PageHeader } from '@/app/ui/layout';
 import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { listProjectMembers } from '@/features/projects/queries';
@@ -48,29 +48,32 @@ export function TasksPage() {
 
   return (
     <div className="space-y-3">
-      <header className="flex items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-base font-semibold">Tasks</h1>
-          <p className="text-muted">
-            {all.length} total{overdue > 0 ? <> · <span className="text-danger">{overdue} overdue</span></> : null}
-          </p>
-        </div>
-      </header>
+      <PageHeader title="Tasks" description="Who is doing what, and by when." />
+      {tasks.data ? (
+        <KpiStrip
+          items={[
+            { label: 'Open', value: all.filter((x) => x.status !== 'done').length },
+            { label: 'Overdue', value: overdue, tone: overdue > 0 ? 'danger' : undefined },
+            { label: 'Blocked', value: all.filter((x) => x.status === 'blocked').length },
+            { label: 'Done', value: all.filter((x) => x.status === 'done').length, tone: 'ok' },
+          ]}
+        />
+      ) : null}
 
       {editable ? <NewTask projectId={projectId} userId={userId} onCreated={tasks.reload} /> : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <select className={`${hqInput} w-auto`} value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value as TaskFilter['status'] })} aria-label="Status filter">
+        <select className={`${hqInput} w-auto!`} value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value as TaskFilter['status'] })} aria-label="Status filter">
           <option value="all">Any status</option>
           {TASK_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
         </select>
-        <select className={`${hqInput} w-auto`} value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} aria-label="Assignee filter">
+        <select className={`${hqInput} w-auto!`} value={filter.assignee} onChange={(e) => setFilter({ ...filter, assignee: e.target.value })} aria-label="Assignee filter">
           <option value="all">Anyone</option>
           <option value="me">Me</option>
           <option value="unassigned">Unassigned</option>
           {names.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-        <select className={`${hqInput} w-auto`} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value as DueFilter })} aria-label="Due filter">
+        <select className={`${hqInput} w-auto!`} value={filter.due} onChange={(e) => setFilter({ ...filter, due: e.target.value as DueFilter })} aria-label="Due filter">
           <option value="all">Any date</option>
           <option value="overdue">Overdue</option>
           <option value="week">Due this week</option>

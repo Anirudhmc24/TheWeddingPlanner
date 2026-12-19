@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { paths } from '@/app/paths';
-import { Badge, ErrorLine, Loading, Section } from '@/app/ui/layout';
+import { Badge, EmptyState, ErrorLine, KpiStrip, Loading, PageHeader, Section } from '@/app/ui/layout';
+import { hqButtonPrimary } from '@/app/ui/styles';
 import { loadBudget } from '@/features/budget/queries';
 import { rollupBudget } from '@/features/budget/lib/rollup';
 import { dueSoon, dueState } from '@/features/payments/lib/progress';
@@ -35,7 +36,7 @@ function Card<T>({
 }
 
 export function OverviewPage() {
-  const { projectId, project } = useHqProject();
+  const { projectId, project, role } = useHqProject();
   const today = todayIn(project.timezone);
   const progress = useAsync(() => listScheduleProgress(projectId), [projectId]);
   const tasks = useAsync(() => listTasks(projectId), [projectId]);
@@ -44,16 +45,28 @@ export function OverviewPage() {
 
   return (
     <div className="max-w-5xl space-y-3">
-      <header>
-        <h1 className="font-display text-base font-semibold">{project.name}</h1>
-        <p className="text-muted">What needs attention today.</p>
-      </header>
+      <PageHeader
+        title={project.name}
+        description="What needs attention today."
+        action={role.canEdit ? <Link className={hqButtonPrimary} to={paths.hqProject(projectId, 'tasks')}>Add a task</Link> : null}
+      />
+      <KpiStrip
+        items={[
+          {
+            label: 'Attending',
+            value: headcount.data ? headcount.data.reduce((n, r) => n + (r.attending_guests ?? 0) + (r.attending_plus_ones ?? 0), 0) : '…',
+          },
+          { label: 'Overdue tasks', value: tasks.data ? tasks.data.filter((t) => isOverdue(t, today)).length : '…' },
+          { label: 'Payments due', value: progress.data ? dueSoon(progress.data, today).length : '…' },
+          { label: 'Budget left', value: budget.data ? formatInr(rollupBudget(budget.data.categories, budget.data.lines).remaining) : '…' },
+        ]}
+      />
 
       <div className="grid gap-3 md:grid-cols-2">
         <Card title="Payments due" state={progress} link={<Link className="text-accent hover:underline" to={paths.hqProject(projectId, 'payments')}>All payments →</Link>}>
           {(rows) => {
             const due = dueSoon(rows, today);
-            if (due.length === 0) return <p className="text-muted">Nothing overdue or due in the next 2 weeks.</p>;
+            if (due.length === 0) return <EmptyState icon="check" note="Nothing overdue or due in the next 2 weeks." />;
             return (
               <ul className="divide-y divide-line tabular-nums">
                 {due.slice(0, 6).map((r) => (
@@ -73,7 +86,7 @@ export function OverviewPage() {
         <Card title="Overdue tasks" state={tasks} link={<Link className="text-accent hover:underline" to={paths.hqProject(projectId, 'tasks')}>All tasks →</Link>}>
           {(list) => {
             const late = list.filter((t) => isOverdue(t, today));
-            if (late.length === 0) return <p className="text-muted">No overdue tasks.</p>;
+            if (late.length === 0) return <EmptyState icon="intake" note="No overdue tasks." />;
             return (
               <ul className="divide-y divide-line">
                 {late.slice(0, 6).map((t) => (
@@ -90,7 +103,7 @@ export function OverviewPage() {
         <Card title="Budget" state={budget} link={<Link className="text-accent hover:underline" to={paths.hqProject(projectId, 'budget')}>Budget →</Link>}>
           {(data) => {
             const r = rollupBudget(data.categories, data.lines);
-            if (data.categories.length === 0) return <p className="text-muted">No budget set up yet.</p>;
+            if (data.categories.length === 0) return <EmptyState icon="money" note="No budget set up yet." />;
             return (
               <dl className="grid grid-cols-2 gap-2 tabular-nums">
                 <div><dt className="text-muted">Planned</dt><dd className="font-semibold">{formatInr(r.planned)}</dd></div>
@@ -104,7 +117,7 @@ export function OverviewPage() {
 
         <Card title="Headcount" state={headcount} link={<Link className="text-accent hover:underline" to={paths.hqProject(projectId, 'rsvp')}>RSVPs →</Link>}>
           {(rows) => {
-            if (rows.length === 0) return <p className="text-muted">No events yet. RSVPs appear here once guests respond.</p>;
+            if (rows.length === 0) return <EmptyState icon="guests" note="No events yet. RSVPs appear here once guests respond." />;
             const attending = rows.reduce((n, r) => n + (r.attending_guests ?? 0) + (r.attending_plus_ones ?? 0), 0);
             return (
               <table className="w-full tabular-nums">

@@ -63,9 +63,23 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center p-6">
-      <main className="w-full max-w-sm rounded-card border border-line bg-panel p-4">
-        <h1 className="font-display text-base font-semibold">Wedding HQ</h1>
+    <div className="flex min-h-dvh items-center justify-center p-4 md:p-6">
+      <div className="w-full max-w-sm overflow-hidden rounded-card border border-line bg-panel md:grid md:max-w-2xl md:grid-cols-[2fr_3fr]">
+        {/* Forest band: a stripe of colour on a phone, a panel beside the form on a desktop. */}
+        <div className="flex items-center gap-3 bg-accent px-5 py-4 text-accent-fg md:flex-col md:justify-center md:py-10 md:text-center">
+          <svg aria-hidden="true" viewBox="0 0 48 48" className="size-10 shrink-0 md:size-16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="24" cy="24" r="22" />
+            <circle cx="24" cy="24" r="18" strokeDasharray="1 3" />
+            <circle cx="20" cy="25" r="8" />
+            <circle cx="28" cy="25" r="8" />
+          </svg>
+          <div>
+            <h1 className="text-lg leading-tight font-semibold">Wedding HQ</h1>
+            <p className="hidden md:mt-2 md:block">Guests, vendors, money and the wall, in one place.</p>
+          </div>
+        </div>
+      <main className="p-5 md:py-8">
+        <h2 className="text-base font-semibold">Sign in</h2>
         <p className="mt-0.5 text-muted">Sign in to the planning cockpit.</p>
 
         {error || urlError ? (
@@ -100,7 +114,7 @@ export function LoginPage() {
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className={hqInput}
+                className={`${hqInput} mt-1`}
                 placeholder="you@example.com"
               />
             </label>
@@ -123,7 +137,7 @@ export function LoginPage() {
                 maxLength={8}
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                className={`${hqInput} tracking-widest`}
+                className={`${hqInput} mt-1 tracking-widest`}
                 placeholder="123456"
               />
             </label>
@@ -144,6 +158,7 @@ export function LoginPage() {
           </form>
         )}
       </main>
+      </div>
     </div>
   );
 }

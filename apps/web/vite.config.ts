@@ -45,8 +45,8 @@ export default defineConfig({
       injectRegister: false,
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,webp,woff2}'],
-        // Precache the upright Latin and Latin Extended (₹) faces only; the rest load when first needed.
-        globIgnores: ['**/*-{vietnamese,cyrillic-ext}-*.woff2', '**/fraunces-*-italic-*.woff2'],
+        // Precache upright Latin and Latin Extended (₹), plus Latin italic for the tagline and the "&".
+        globIgnores: ['**/*-{vietnamese,cyrillic-ext}-*.woff2', '**/fraunces-latin-ext-wght-italic-*.woff2'],
       },
       devOptions: { enabled: false, type: 'module' },
       manifest: {

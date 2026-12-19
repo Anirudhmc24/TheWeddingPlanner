@@ -14,7 +14,7 @@ test.describe('signed-in HQ journeys (mocked Supabase, strict network guard)', (
     await expect(page).toHaveURL(new RegExp(`/hq/p/${PROJECT}`));
     await expect(page.getByText('Owner', { exact: true }).first()).toBeVisible();
 
-    await page.getByRole('link', { name: 'Photos' }).first().click();
+    await page.getByRole('navigation', { name: 'Wedding HQ' }).getByRole('link', { name: 'Media & Wall' }).click();
     await expect(page).toHaveURL(/\/photos$/);
     await expect(page.getByRole('tab', { name: /Waiting/ })).toContainText('3');
 

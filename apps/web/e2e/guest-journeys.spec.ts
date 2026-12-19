@@ -42,7 +42,7 @@ test.describe('guest journey on a phone (mocked Supabase, strict network guard)'
     expect(db.log.some((l) => l.startsWith(`UPLOAD event-media/${PROJECT}/${EVENT}/`))).toBe(true);   // the contract path, under this guest's event
 
     // 4. Photo Vault: nothing happens until the guest says yes.
-    await page.getByRole('navigation', { name: 'Invitation' }).getByRole('link', { name: 'Photos' }).click();
+    await page.getByRole('navigation', { name: 'Invitation' }).getByRole('link', { name: 'Vault' }).click();
     await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled();
     expect(db.log).not.toContain('FUNCTION vault-enroll');
     await page.getByRole('checkbox').check();

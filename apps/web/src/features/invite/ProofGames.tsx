@@ -20,7 +20,7 @@ import { fetchMyProofs, subscribeToMyProofs, type ProofGame, type ProofPrompt } 
 import { useLiveData } from '@/features/games/useLiveData';
 import { BingoCard } from './BingoCard';
 import { useInvite } from './InviteContext';
-import { Leaderboard } from './Leaderboard';
+import { Leaderboard, OWN_ROW } from './Leaderboard';
 import { Card } from './ui/kit';
 import { guestButton, guestButtonQuiet } from './ui/styles';
 
@@ -244,7 +244,7 @@ function ProofGameCard({ game, mySide, proofs, waiting, urls, now, onPick }: {
           <h4 className="font-display text-lg">Lines so far</h4>
           <ol className="mt-2 divide-y divide-line">
             {game.bingo.map((row) => (
-              <li key={`${row.rank}-${row.displayName}-${row.isMe ? 'me' : ''}`} className={`flex justify-between gap-3 py-2 ${row.isMe ? 'font-medium text-accent' : ''}`}>
+              <li key={`${row.rank}-${row.displayName}-${row.isMe ? 'me' : ''}`} className={`flex justify-between gap-3 py-2 ${row.isMe ? OWN_ROW : ''}`}>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span className="[overflow-wrap:anywhere]">{row.rank}. {row.displayName}</span>
                   <SideBadge side={row.side} />

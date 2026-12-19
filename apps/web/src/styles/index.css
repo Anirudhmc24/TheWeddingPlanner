@@ -31,6 +31,8 @@
   --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: var(--wh-font-display);
   --radius-card: var(--wh-radius);
+  --radius-control: var(--wh-radius-control);
+  --shadow-card: var(--wh-shadow);
 }
 
 /*
@@ -66,6 +68,8 @@
   --wh-sindoor: var(--wh-danger);
   --wh-font-display: var(--font-sans);
   --wh-radius: 6px;
+  --wh-radius-control: 6px;
+  --wh-shadow: 0 1px 2px color-mix(in srgb, var(--wh-ink) 7%, transparent), 0 4px 12px -6px color-mix(in srgb, var(--wh-ink) 14%, transparent);
   --wh-instax-paper: var(--wh-panel);
   --wh-instax-ink: var(--wh-fg);
   --wh-bride: #be185d;
@@ -88,7 +92,9 @@
   /* Sindoor: the single ceremonial accent (monogram seal, active tab marker). */
   --wh-sindoor: #c2371f;
   --wh-font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
-  --wh-radius: 18px;
+  --wh-radius: 16px;
+  --wh-radius-control: 12px;
+  --wh-shadow: 0 1px 2px color-mix(in srgb, var(--wh-ink) 6%, transparent), 0 10px 28px -16px color-mix(in srgb, var(--wh-ink) 30%, transparent);
   /* Instax print: warm white paper, dark ink. */
   --wh-instax-paper: #fffdf8;
   --wh-instax-ink: #3a2a1d;
@@ -117,6 +123,8 @@
   --wh-sindoor: #e0707d;
   --wh-font-display: "Fraunces Variable", Georgia, serif;
   --wh-radius: 24px;
+  --wh-radius-control: 16px;
+  --wh-shadow: none;
   --wh-instax-paper: #fffdf8;
   --wh-instax-ink: #3a2a1d;
   --wh-bride: #f08fb0;
@@ -191,4 +199,92 @@ body,
 body {
   margin: 0;
   -webkit-font-smoothing: antialiased;
+}
+
+/* ---- Shared by the two light surfaces. TV is left alone: it has no controls and must read from 10 m. ---- */
+@layer base {
+  [data-theme="hq"],
+  [data-theme="invite"] {
+    accent-color: var(--wh-accent);
+  }
+  [data-theme="hq"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible,
+  [data-theme="invite"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--wh-forest);
+    outline-offset: 2px;
+  }
+  [data-theme="hq"] :where(.rounded-card.bg-panel),
+  [data-theme="invite"] :where(.rounded-card.bg-panel) {
+    box-shadow: var(--wh-shadow);
+  }
+  [data-theme="hq"] :where(thead th) {
+    background: var(--wh-surface-well);
+    padding-left: 0.5rem;
+  }
+}
+
+/* Guest column: paper grain (an inline SVG, so nothing is fetched). */
+.invite-paper {
+  background-color: var(--wh-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .14  0 0 0 0 .1  0 0 0 0 .07  0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* The warm light behind the invitation's opening. */
+.hero-wash {
+  background: radial-gradient(120% 75% at 50% 0%, color-mix(in srgb, var(--wh-accent) 16%, transparent), transparent 70%);
+}
+
+/* Double rule with an arched head, as on a printed card. */
+.hero-card {
+  position: relative;
+  border-radius: 50% 50% var(--wh-radius) var(--wh-radius) / 5.5rem 5.5rem var(--wh-radius) var(--wh-radius);
+}
+.hero-card::before {
+  content: "";
+  position: absolute;
+  inset: 0.4rem;
+  border: 1px solid var(--wh-line);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.skeleton {
+  border-radius: var(--wh-radius);
+  background: linear-gradient(100deg, var(--wh-surface-well) 30%, var(--wh-surface) 50%, var(--wh-surface-well) 70%) 0 0 / 200% 100%;
+}
+
+/* Movement only, never opacity: text is legible (and measured) from the first frame. */
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton-shimmer 1.4s linear infinite;
+  }
+  .stagger > * {
+    animation: rise-in 420ms ease-out both;
+  }
+  .stagger > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .stagger > :nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .stagger > :nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
+  [data-theme="invite"] :where(a, button) {
+    transition: transform 120ms ease;
+  }
+  [data-theme="invite"] :where(a, button):active {
+    transform: scale(0.98);
+  }
+}
+
+@keyframes skeleton-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    transform: translateY(8px);
+  }
 }

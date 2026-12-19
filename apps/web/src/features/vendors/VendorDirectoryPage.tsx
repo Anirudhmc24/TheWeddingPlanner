@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { paths } from '@/app/paths';
-import { Badge, ErrorLine, Field, Loading, Section } from '@/app/ui/layout';
+import { Badge, EmptyState, ErrorLine, Field, Initials, KpiStrip, Loading, PageHeader, Section } from '@/app/ui/layout';
 import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
 import { useHqProject } from '@/features/projects/HqProjectContext';
 import { useAction, useAsync } from '@/lib/useAsync';
@@ -44,19 +44,27 @@ export function VendorDirectoryPage() {
 
   return (
     <div className="space-y-3">
-      <header className="flex items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-base font-semibold">Vendors</h1>
-          <p className="text-muted">
-            {internal ? 'Organization-wide directory, shared across every wedding.' : 'Vendors linked to your wedding.'}
-          </p>
-        </div>
-        {internal ? (
-          <button type="button" className={hqButtonPrimary} onClick={() => setAdding((v) => !v)}>
-            {adding ? 'Close' : 'Add vendor'}
-          </button>
-        ) : null}
-      </header>
+      <PageHeader
+        title="Vendors"
+        description={internal ? 'Organization-wide directory, shared across every wedding.' : 'Vendors linked to your wedding.'}
+        action={
+          internal ? (
+            <button type="button" className={hqButtonPrimary} onClick={() => setAdding((v) => !v)}>
+              {adding ? 'Close' : 'Add vendor'}
+            </button>
+          ) : null
+        }
+      />
+      {vendors.data ? (
+        <KpiStrip
+          items={[
+            { label: 'Vendors', value: vendors.data.length },
+            { label: 'Shown', value: visible.length },
+            { label: 'Categories used', value: new Set(vendors.data.map((x) => x.category_id).filter(Boolean)).size },
+            { label: 'Rated 4★ or more', value: vendors.data.filter((x) => (x.rating ?? 0) >= 4).length },
+          ]}
+        />
+      ) : null}
 
       {adding && internal ? (
         <AddVendor
@@ -97,6 +105,7 @@ export function VendorDirectoryPage() {
       <ErrorLine message={vendors.error} />
       {vendors.loading && !vendors.data ? <Loading what="vendors" /> : null}
       {vendors.data ? (
+        <div className="overflow-x-auto rounded-card border border-line bg-panel">
         <table className="w-full tabular-nums">
           <thead>
             <tr className="text-left text-muted">
@@ -111,6 +120,7 @@ export function VendorDirectoryPage() {
             {visible.map((v) => (
               <tr key={v.id} className="h-7 border-t border-line">
                 <td className="pr-3">
+                  <span className="mr-2 align-middle"><Initials name={v.name} /></span>
                   <Link className="text-accent hover:underline" to={paths.hqVendor(v.id)}>
                     {v.name}
                   </Link>{' '}
@@ -124,13 +134,22 @@ export function VendorDirectoryPage() {
             ))}
             {visible.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-2 text-muted">
-                  No vendors match.
+                <td colSpan={5}>
+                  <EmptyState
+                    icon="money"
+                    note="No vendors match."
+                    action={
+                      search || category !== 'all' ? (
+                        <button type="button" className={hqButtonQuiet} onClick={() => { setSearch(''); setCategory('all'); }}>Clear filters</button>
+                      ) : null
+                    }
+                  />
                 </td>
               </tr>
             ) : null}
           </tbody>
         </table>
+        </div>
       ) : null}
     </div>
   );

@@ -10,8 +10,8 @@ import { formatDateRange } from '@/lib/dates';
 import { paths } from '../paths';
 
 /**
- * Warm editorial concierge shell. Theme root is InviteRoot; the claimed guest and
- * project come from InviteBootstrap. All color, type and radius come from tokens.
+ * Warm editorial concierge shell. Theme root and the desktop column are InviteRoot; the claimed guest
+ * and project come from InviteBootstrap. All color, type and radius come from tokens.
  */
 export function InviteLayout() {
   const { token, project, brand, walkIn } = useInvite();
@@ -28,30 +28,29 @@ export function InviteLayout() {
   return (
     <LiveAnnouncementsProvider projectId={project.id}>
     <div className="min-h-dvh">
-      <header className="px-6 pt-10 pb-6 text-center">
-        <div
-          aria-hidden="true"
-          className="mx-auto flex size-20 items-center justify-center rounded-full border-2 border-sindoor"
-        >
-          <span className="font-display text-xl">{monogramFor(brand, project.name)}</span>
-        </div>
-        <h1 className="mt-5 font-display text-3xl leading-tight text-balance">{names}</h1>
-        {dates ? <p className="mt-2 text-muted">{dates}</p> : null}
-        {brand.tagline ? <p className="mt-1 font-display text-muted italic">{brand.tagline}</p> : null}
-      </header>
-
       <AnnouncementSlot />
       <InstallBanner />
 
-      <main className="mx-auto max-w-xl px-5 pt-4 pb-32">
+      {/* Home opens with the hero card, which carries the names; other pages keep a short masthead. */}
+      {section === 'home' ? null : (
+        <header className="px-6 pt-6 pb-2 text-center">
+          <div aria-hidden="true" className="mx-auto flex size-12 items-center justify-center rounded-full border border-sindoor">
+            <span className="font-display text-sm">{monogramFor(brand, project.name)}</span>
+          </div>
+          <h1 className="mt-2 font-display text-xl leading-tight text-balance [overflow-wrap:anywhere]">{names}</h1>
+          {dates ? <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">{dates}</p> : null}
+        </header>
+      )}
+
+      <main className="px-5 pt-4 pb-32">
         <Outlet />
       </main>
 
       <nav
         aria-label="Invitation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-panel/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
       >
-        <ul className={`mx-auto grid max-w-xl ${walkIn ? 'grid-cols-3' : 'grid-cols-5'}`}>
+        <ul className={`grid ${walkIn ? 'grid-cols-3' : 'grid-cols-5'}`}>
           {tabs.map((tab) => {
             const active = tab.id === activeTab;
             return (
@@ -59,14 +58,13 @@ export function InviteLayout() {
                 <Link
                   to={paths.invite(token, tab.section)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-xs leading-tight focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-                    active ? 'font-medium text-fg' : 'text-muted'
+                  className={`flex min-h-16 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-xs leading-tight focus-visible:-outline-offset-2 ${
+                    active ? 'font-semibold text-fg' : 'text-muted'
                   }`}
                 >
-                  {active ? (
-                    <span aria-hidden="true" className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-sindoor" />
-                  ) : null}
-                  <TabIcon id={tab.id} />
+                  <span className={`rounded-full px-4 py-0.5 ${active ? 'bg-accent/20' : ''}`}>
+                    <TabIcon id={tab.id} />
+                  </span>
                   <span className="whitespace-nowrap">{tab.label}</span>
                 </Link>
               </li>

@@ -3,7 +3,7 @@ import { allSectionsCovered, INVITE_TABS, sectionFromPathname, tabForSection } f
 
 describe('invite tabs', () => {
   it('shows the five concierge tabs in order', () => {
-    expect(INVITE_TABS.map((tab) => tab.label)).toEqual(['Itinerary', 'Games', 'Camera', 'Photos', 'Wishes']);
+    expect(INVITE_TABS.map((tab) => tab.label)).toEqual(['Home', 'RSVP', 'Camera', 'Vault', 'Gifts']);
   });
 
   it('keeps every label to one short word so the bar cannot wrap at 360 px', () => {
@@ -14,9 +14,8 @@ describe('invite tabs', () => {
     expect(INVITE_TABS).toHaveLength(5);
   });
 
-  it('gives Games its own tab, one tap from anywhere', () => {
-    expect(tabForSection('games')).toBe('games');
-    expect(INVITE_TABS.find((tab) => tab.id === 'games')?.section).toBe('games');
+  it('keeps Games under Home, reached from its tile', () => {
+    expect(tabForSection('games')).toBe('home');
     expect(sectionFromPathname('/invite/abc/games')).toBe('games');
   });
 
@@ -25,11 +24,11 @@ describe('invite tabs', () => {
   });
 
   it('maps sections to tabs', () => {
-    expect(tabForSection('home')).toBe('itinerary');
-    expect(tabForSection('rsvp')).toBe('itinerary');
-    expect(tabForSection('travel')).toBe('itinerary');
+    expect(tabForSection('home')).toBe('home');
+    expect(tabForSection('rsvp')).toBe('rsvp');
+    expect(tabForSection('travel')).toBe('home');
     expect(tabForSection('camera')).toBe('camera');
-    expect(tabForSection('vault')).toBe('photos');
+    expect(tabForSection('vault')).toBe('vault');
     expect(tabForSection('wishes')).toBe('gifts');
     expect(tabForSection('gifts')).toBe('gifts');
   });

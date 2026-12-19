@@ -1,25 +1,27 @@
 import { Link } from 'react-router';
 import { paths, type InviteSection } from '@/app/paths';
 import { useAsync } from '@/lib/useAsync';
+import { HeroCard } from './HeroCard';
 import { useInvite } from './InviteContext';
 import { AnnouncementFeed } from './LiveAnnouncements';
 import { PushCard } from './PushCard';
+import { Timeline } from './Timeline';
 import { choiceFromStatus } from './lib/rsvp';
-import { formatTimeRange, groupByDay } from './lib/schedule';
 import { hasLiveGame } from './games-queries';
 import { fetchMyRsvps, fetchSchedule } from './queries';
-import { Card, Status } from './ui/kit';
-import { guestButton } from './ui/styles';
+import { Divider } from './ui/Divider';
+import { Status } from './ui/kit';
+import { guestButton, guestButtonQuiet } from './ui/styles';
 
-const LINKS: ReadonlyArray<{ section: InviteSection; label: string; detail: string }> = [
-  { section: 'schedule', label: 'The celebrations', detail: 'When, where and what to wear' },
+const TILES: ReadonlyArray<{ section: InviteSection; label: string; detail: string }> = [
+  { section: 'games', label: 'Games', detail: 'Bingo, photo hunts and trivia' },
   { section: 'travel', label: 'Travel and stay', detail: 'Tell us how you’re coming' },
   { section: 'menu', label: 'The menu', detail: 'What we’ll eat together' },
   { section: 'wishes', label: 'Leave a wish', detail: 'A few words for the couple' },
 ];
 
 export function HomePage() {
-  const { token, project, brand } = useInvite();
+  const { token, project } = useInvite();
   const { data, error, loading, reload } = useAsync(
     () =>
       Promise.all([
@@ -31,69 +33,76 @@ export function HomePage() {
     [project.id],
   );
 
-  if (!data) return <Status error={error} loading={loading} onRetry={reload} />;
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        <HeroCard next={undefined} />
+        <Status error={error} loading={loading} onRetry={reload} />
+      </div>
+    );
+  }
   const [events, rsvps, gameLive] = data;
   const now = Date.now();
-  const upcoming = events.filter((e) => Date.parse(e.ends_at ?? e.starts_at) > now);
-  const next = groupByDay(upcoming, project.timezone)[0];
-  const nextEvent = next?.events[0];
+  const upcoming = events
+    .filter((e) => Date.parse(e.ends_at ?? e.starts_at) > now)
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.sort - b.sort);
   const answered = events.filter((e) => rsvps.some((r) => r.event_id === e.id && choiceFromStatus(r.status))).length;
+  const waiting = events.length > 0 && answered < events.length;
 
   return (
-    <div className="space-y-6">
+    <div className="stagger space-y-6">
+      <HeroCard next={upcoming[0] ?? null} />
+
+      {/* One primary action, whichever matters most right now. */}
       <div className="text-center">
-        <p className="font-display text-xl leading-relaxed text-pretty">
-          We can’t imagine these days without you. Everything you’ll need is here.
-        </p>
-        {brand.hashtag ? <p className="mt-3 text-sindoor [overflow-wrap:anywhere]">{brand.hashtag}</p> : null}
+        {gameLive ? (
+          <>
+            <p className="mb-2 text-muted">A game is live. Join in from your phone.</p>
+            <Link to={paths.invite(token, 'games')} className={`${guestButton} w-full`}>
+              Play along
+            </Link>
+          </>
+        ) : waiting ? (
+          <Link to={paths.invite(token, 'rsvp')} className={`${guestButton} w-full`}>
+            Tell us if you’re coming
+          </Link>
+        ) : events.length > 0 ? (
+          <Link to={paths.invite(token, 'rsvp')} className={`${guestButtonQuiet} w-full`}>
+            Change a reply
+          </Link>
+        ) : null}
+        {events.length > 0 ? (
+          <p className="mt-2 text-sm text-muted">
+            {waiting
+              ? `${answered} of ${events.length} ${events.length === 1 ? 'celebration' : 'celebrations'} answered`
+              : 'Thank you, we have your replies.'}
+          </p>
+        ) : null}
       </div>
 
-      <AnnouncementFeed />
-
-      {gameLive ? (
-        <Card>
-          <p className="text-muted">Happening now</p>
-          <h3 className="mt-1 font-display text-2xl leading-snug">A game is live</h3>
-          <p className="mt-1 text-muted">Join in from your phone.</p>
-          <Link to={paths.invite(token, 'games')} className={`${guestButton} mt-3`}>
-            Play along
-          </Link>
-        </Card>
-      ) : null}
-
-      {next && nextEvent ? (
-        <Card>
-          <p className="text-muted">Next, on {next.label}</p>
-          <h3 className="mt-1 font-display text-2xl leading-snug">{nextEvent.name}</h3>
-          <p className="mt-1">{formatTimeRange(nextEvent.starts_at, nextEvent.ends_at, project.timezone)}</p>
-          {nextEvent.venue ? <p className="text-muted">{nextEvent.venue.name}</p> : null}
-        </Card>
-      ) : null}
-
-      {events.length > 0 ? (
-        <div className="text-center">
-          <p className="text-muted">
-            {answered === events.length
-              ? 'Thank you, we have your replies.'
-              : `${answered} of ${events.length} ${events.length === 1 ? 'celebration' : 'celebrations'} answered`}
+      {upcoming.length > 0 ? (
+        <section className="space-y-4">
+          <Divider />
+          <h2 className="text-center font-display text-2xl">What’s coming</h2>
+          <Timeline events={upcoming.slice(0, 3)} timezone={project.timezone} />
+          <p className="text-center">
+            <Link to={paths.invite(token, 'schedule')} className="inline-flex min-h-11 items-center underline underline-offset-4">
+              All the celebrations
+            </Link>
           </p>
-          <Link to={paths.invite(token, 'rsvp')} className={`${guestButton} mt-3`}>
-            {answered === events.length ? 'Change a reply' : 'Tell us if you’re coming'}
-          </Link>
-        </div>
+        </section>
       ) : null}
 
+      <AnnouncementFeed />
       <PushCard />
 
-      <ul className="divide-y divide-line border-y border-line">
-        {LINKS.map((link) => (
-          <li key={link.section}>
-            <Link
-              to={paths.invite(token, link.section)}
-              className="flex min-h-16 flex-col justify-center py-3 focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <span className="font-display text-lg leading-snug">{link.label}</span>
-              <span className="text-sm text-muted">{link.detail}</span>
+      <Divider />
+      <ul className="grid grid-cols-2 gap-3">
+        {TILES.map((tile) => (
+          <li key={tile.section}>
+            <Link to={paths.invite(token, tile.section)} className="flex h-full min-h-24 flex-col justify-center rounded-card border border-line bg-panel p-4">
+              <span className="font-display text-lg leading-snug">{tile.label}</span>
+              <span className="text-sm leading-snug text-muted">{tile.section === 'games' && gameLive ? 'Live now' : tile.detail}</span>
             </Link>
           </li>
         ))}
