@@ -12,6 +12,10 @@ export function InviteRoot() {
   // index.html already picked this for the first page; this covers in-app navigation (/join → /invite).
   useEffect(() => applyManifest(href), [href]);
   useEffect(() => () => applyManifest('/manifest.webmanifest'), []);
+  // A new page starts at its top, not wherever the last one was scrolled to.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div data-theme="invite" className="min-h-dvh bg-bg font-sans text-fg sm:bg-well">

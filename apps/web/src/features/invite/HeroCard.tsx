@@ -20,7 +20,7 @@ export function HeroCard({ next }: { next: ScheduledEvent | null | undefined }) 
       <div className="-mx-5 mb-1">
         <Thoranam />
       </div>
-      <div className="hero-card border border-line bg-panel px-5 pt-9 pb-8 text-center shadow-card">
+      <div className="hero-card border border-line bg-panel px-5 pt-8 pb-8 text-center shadow-card">
         <div aria-hidden="true" className="flex items-center justify-center gap-6">
           <Lamp />
           <div className="flex size-20 items-center justify-center rounded-full border-2 border-gold p-1">
@@ -41,11 +41,14 @@ export function HeroCard({ next }: { next: ScheduledEvent | null | undefined }) 
           ) : null}
         </h1>
         {brand.tagline ? <p className="mt-2 font-display text-muted italic">{brand.tagline}</p> : null}
-        <div className="mt-4 min-h-8">
-          {next?.venue ? (
-            <p className="inline-block max-w-full rounded-full border border-line bg-bg px-3 py-0.5 text-sm [overflow-wrap:anywhere]">{next.venue.name}</p>
-          ) : null}
-        </div>
+        {/* Room is held while the schedule loads, and given back if there is no venue to show. */}
+        {next === undefined || next?.venue ? (
+          <div className="mt-4 min-h-8">
+            {next?.venue ? (
+              <p className="inline-block max-w-full rounded-full border border-line bg-bg px-3 py-0.5 text-sm [overflow-wrap:anywhere]">{next.venue.name}</p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="mt-3 min-h-16">{next ? <CountdownStrip target={Date.parse(next.starts_at)} /> : null}</div>
         {brand.hashtag ? <p className="mt-2 text-sm text-sindoor [overflow-wrap:anywhere]">{brand.hashtag}</p> : null}
       </div>

@@ -6,7 +6,6 @@ import { sectionAllowed } from '@/features/invite/lib/join';
 import { sectionFromPathname, tabForSection, tabsFor } from '@/features/invite/lib/tabs';
 import { TabIcon } from '@/features/invite/TabIcons';
 import { Thoranam } from '@/features/invite/ui/Decor';
-import { monogramFor } from '@/lib/brand';
 import { formatDateRange } from '@/lib/dates';
 import { paths } from '../paths';
 
@@ -35,15 +34,23 @@ export function InviteLayout() {
 
       {/* Home opens with the hero card, which carries the names; other pages keep a short masthead. */}
       {section === 'home' ? null : (
-        <header className="px-6 pb-2 text-center">
-          <div className="-mx-6 mb-3">
+        <header className="px-5 pb-2 text-center">
+          <div className="-mx-5 mb-2">
             <Thoranam />
           </div>
-          <div aria-hidden="true" className="mx-auto flex size-12 items-center justify-center rounded-full border-2 border-gold text-accent">
-            <span className="font-display text-sm">{monogramFor(brand, project.name)}</span>
-          </div>
-          <h1 className="mt-2 font-display text-xl leading-tight text-balance [overflow-wrap:anywhere]">{names}</h1>
+          <h1 className="font-display text-xl leading-tight text-balance [overflow-wrap:anywhere]">{names}</h1>
           {dates ? <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">{dates}</p> : null}
+          {/* Pages opened from a Home shortcut have no tab of their own, so they offer the way back. */}
+          {tabs.some((tab) => tab.section === section) ? null : (
+            <p className="mt-1 text-left">
+              <Link to={paths.invite(token)} className="inline-flex min-h-11 items-center gap-1 font-medium text-accent">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M15 5l-7 7 7 7" />
+                </svg>
+                Back to home
+              </Link>
+            </p>
+          )}
         </header>
       )}
 

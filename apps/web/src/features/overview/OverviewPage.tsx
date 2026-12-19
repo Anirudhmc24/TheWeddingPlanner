@@ -4,6 +4,9 @@ import { paths } from '@/app/paths';
 import { Badge, EmptyState, ErrorLine, KpiStrip, Loading, PageHeader, Section } from '@/app/ui/layout';
 import { hqButtonPrimary } from '@/app/ui/styles';
 import { loadBudget } from '@/features/budget/queries';
+import { loadGuestBook } from '@/features/hq-guests/queries';
+import { listIntake } from '@/features/intake/queries';
+import { fetchCounts } from '@/features/photos/queries';
 import { rollupBudget } from '@/features/budget/lib/rollup';
 import { dueSoon, dueState } from '@/features/payments/lib/progress';
 import { listScheduleProgress } from '@/features/payments/queries';
@@ -13,6 +16,7 @@ import { listTasks } from '@/features/tasks/queries';
 import { formatShortDate, todayIn } from '@/lib/dates';
 import { formatInr, parsePaise } from '@/lib/money';
 import { useAsync } from '@/lib/useAsync';
+import { nextSteps, type NextStep } from './lib/next-steps';
 import { loadHeadcount } from './queries';
 
 function Card<T>({
@@ -35,6 +39,36 @@ function Card<T>({
   );
 }
 
+const STEP_EDGE = { danger: 'border-l-danger', warn: 'border-l-warn', plain: 'border-l-accent' };
+
+function ToDo({ steps, projectId, checking, incomplete }: { steps: NextStep[]; projectId: string; checking: boolean; incomplete: boolean }) {
+  return (
+    <Section title="What to do next">
+      {incomplete ? <ErrorLine message="Some checks didn’t load, so this list may be missing things. Reload the page." /> : null}
+      {checking ? <Loading what="your to-do list" /> : null}
+      {!checking && !incomplete && steps.length === 0 ? <EmptyState icon="check" note="You’re all caught up. Nothing needs you today." /> : null}
+      {!checking && steps.length > 0 ? (
+        <ol className="space-y-2">
+          {steps.map((step) => (
+            <li key={step.title}>
+              <Link
+                to={step.section === 'intake' ? paths.hqIntake() : paths.hqProject(projectId, step.section)}
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-card border border-l-4 border-line px-3 py-2 hover:bg-well ${STEP_EDGE[step.tone]}`}
+              >
+                <span>
+                  <span className="block font-semibold">{step.title}</span>
+                  <span className="block text-muted">{step.detail}</span>
+                </span>
+                <span className={hqButtonPrimary}>{step.action}</span>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </Section>
+  );
+}
+
 export function OverviewPage() {
   const { projectId, project, role } = useHqProject();
   const today = todayIn(project.timezone);
@@ -42,14 +76,34 @@ export function OverviewPage() {
   const tasks = useAsync(() => listTasks(projectId), [projectId]);
   const budget = useAsync(() => loadBudget(projectId), [projectId]);
   const headcount = useAsync(() => loadHeadcount(projectId), [projectId]);
+  const guestBook = useAsync(() => loadGuestBook(projectId), [projectId]);
+  const photoCounts = useAsync(() => fetchCounts(projectId), [projectId]);
+  // Vendor messages belong to the agency; a client role has no intake to check.
+  const intake = useAsync(async () => (role.kind === 'internal' ? listIntake(project.org_id) : []), [project.org_id, role.kind]);
+
+  const checks = [progress, tasks, budget, headcount, guestBook, photoCounts, intake];
+  const steps = nextSteps(
+    {
+      paymentsOverdue: progress.data ? progress.data.filter((r) => dueState(r, today) === 'overdue').length : null,
+      paymentsDueSoon: progress.data ? progress.data.filter((r) => dueState(r, today) === 'due-soon').length : null,
+      tasksOverdue: tasks.data ? tasks.data.filter((t) => isOverdue(t, today)).length : null,
+      intakeWaiting: intake.data ? intake.data.filter((i) => i.status === 'pending' || i.status === 'extracted' || i.status === 'failed').length : null,
+      photosWaiting: photoCounts.data ? photoCounts.data.filter((c) => c.review_status === 'pending').reduce((n, c) => n + c.photos, 0) : null,
+      events: headcount.data ? headcount.data.length : null,
+      guests: guestBook.data ? guestBook.data.guests.length : null,
+      budgetCategories: budget.data ? budget.data.categories.length : null,
+    },
+    role.canEdit,
+  );
 
   return (
     <div className="max-w-5xl space-y-3">
       <PageHeader
         title={project.name}
-        description="What needs attention today."
+        description="Start at the top of the list and work down."
         action={role.canEdit ? <Link className={hqButtonPrimary} to={paths.hqProject(projectId, 'tasks')}>Add a task</Link> : null}
       />
+      <ToDo steps={steps} projectId={projectId} checking={checks.some((c) => c.loading && !c.data)} incomplete={checks.some((c) => c.error !== null)} />
       <KpiStrip
         items={[
           {

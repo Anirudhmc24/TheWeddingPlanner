@@ -75,6 +75,7 @@ export function HqLayout() {
                   <li key={item.id} className="shrink-0">
                     <NavLink
                       to={item.to(projectId)}
+                      title={item.key ? `Shortcut: g then ${item.key}` : undefined}
                       className={({ isActive }) =>
                         `flex items-center gap-1.5 border-b-2 px-2 py-2 whitespace-nowrap ${
                           isActive ? 'border-accent font-semibold text-fg' : 'border-transparent text-muted hover:text-fg'
@@ -82,11 +83,6 @@ export function HqLayout() {
                       }
                     >
                       {item.label}
-                      {item.key ? (
-                        <kbd className="hidden font-sans text-[10px] font-normal text-muted lg:inline" aria-hidden="true">
-                          g {item.key}
-                        </kbd>
-                      ) : null}
                     </NavLink>
                   </li>
                 ))}

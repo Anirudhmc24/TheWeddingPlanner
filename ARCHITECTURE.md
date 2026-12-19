@@ -401,6 +401,8 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 
 **Design tokens and fonts (2026-12-20).** A shared light palette in `src/styles/index.css` feeds the `hq` and `invite` themes: ivory `#fffaf3` guest canvas, stone `#f7f6f2` HQ canvas, white surfaces, forest `#1f4d3e` for HQ actions and for success on both, `#9c570e` for warning words (`--wh-warn` stays the fill), and `#8c7c6b` for text-field edges. Plus Jakarta Sans and Fraunces are self-hosted through Fontsource; only the upright Latin and Latin Extended (for ₹) faces are precached. Fraunces has no tabular figures, so numbers that must line up stay in the sans face. Controls are at least 16px on touch screens only, so the desktop cockpit stays dense.
 
+**Ease of use (2026-12-20).** HQ Overview opens with a ranked "What to do next" list (`features/overview/lib/next-steps.ts`); intake is checked for internal roles only, and no cost table is read. Guest Home shows its shortcuts above the schedule, pages without a tab link back to Home, and each new guest page starts at the top.
+
 **South Indian invitation look (2026-12-20).** The guest theme moved to silk colours (maroon accent, gold, marigold, turmeric, peacock and leaf), with a mango-leaf thoranam, kuthu vilakku lamps, a temple border and kolam dividers, all inline SVG or CSS so nothing new is fetched. No religious text or script was added; that is the family's call.
 
 **Vault closed until deployed (2026-12-20).** The Vault's server side waits until nearer the wedding, so the web app takes no consent or selfie unless built with `VITE_VAULT_OPEN=true`; a consent already given can still be withdrawn.

@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { paths, type InviteSection } from '@/app/paths';
+import { paths } from '@/app/paths';
 import { useAsync } from '@/lib/useAsync';
 import { HeroCard } from './HeroCard';
 import { InstallBanner } from './InstallBanner';
@@ -10,11 +10,12 @@ import { Timeline } from './Timeline';
 import { choiceFromStatus } from './lib/rsvp';
 import { hasLiveGame } from './games-queries';
 import { fetchMyRsvps, fetchSchedule } from './queries';
+import { ShortcutIcon, type Shortcut } from './ui/Decor';
 import { Divider } from './ui/Divider';
 import { Status } from './ui/kit';
 import { guestButton, guestButtonQuiet } from './ui/styles';
 
-const TILES: ReadonlyArray<{ section: InviteSection; label: string; detail: string; silk: string }> = [
+const TILES: ReadonlyArray<{ section: Shortcut; label: string; detail: string; silk: string }> = [
   { section: 'games', label: 'Games', detail: 'Bingo, photo hunts and trivia', silk: 'silk-peacock' },
   { section: 'travel', label: 'Travel and stay', detail: 'Tell us how you’re coming', silk: 'silk-leaf' },
   { section: 'menu', label: 'The menu', detail: 'What we’ll eat together', silk: 'silk-turmeric' },
@@ -87,6 +88,22 @@ export function HomePage() {
         <InstallBanner />
       </div>
 
+      {/* Shortcuts come before the reading, so a guest finds them without scrolling to the end. */}
+      <ul className="grid grid-cols-2 gap-3">
+        {TILES.map((tile) => (
+          <li key={tile.section}>
+            <Link
+              to={paths.invite(token, tile.section)}
+              className={`silk ${tile.silk} flex h-full min-h-28 flex-col items-center justify-center gap-1 rounded-card border bg-panel p-3 text-center`}
+            >
+              <ShortcutIcon id={tile.section} />
+              <span className="font-display text-lg leading-snug">{tile.label}</span>
+              <span className="text-sm leading-snug text-muted">{tile.section === 'games' && gameLive ? 'Live now' : tile.detail}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+
       {upcoming.length > 0 ? (
         <section className="space-y-4">
           <Divider />
@@ -103,17 +120,6 @@ export function HomePage() {
       <AnnouncementFeed />
       <PushCard />
 
-      <Divider />
-      <ul className="grid grid-cols-2 gap-3">
-        {TILES.map((tile) => (
-          <li key={tile.section}>
-            <Link to={paths.invite(token, tile.section)} className={`silk ${tile.silk} flex h-full min-h-24 flex-col justify-center rounded-card border bg-panel p-4`}>
-              <span className="font-display text-lg leading-snug">{tile.label}</span>
-              <span className="text-sm leading-snug text-muted">{tile.section === 'games' && gameLive ? 'Live now' : tile.detail}</span>
-            </Link>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

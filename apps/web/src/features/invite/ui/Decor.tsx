@@ -37,3 +37,24 @@ export function Lamp() {
     </svg>
   );
 }
+
+const SHORTCUT_PATHS = {
+  // trophy
+  games: 'M8 4h8v5a4 4 0 0 1-8 0V4ZM8 6H5v1a3 3 0 0 0 3 3M16 6h3v1a3 3 0 0 1-3 3M12 13v4M9 20h6M10 17h4',
+  // suitcase
+  travel: 'M4 8h16v12H4zM9 8V5h6v3M8 8v12M16 8v12',
+  // banana leaf, as the feast is served
+  menu: 'M3 17C6 8 13 4 21 6c-1 8-8 13-18 11ZM3 17c5-3 10-6 15-9M9 13.500v-4M13 11V7M9 13.500h5M13 11h5',
+  // heart
+  wishes: 'M12 20C5 15 3 12 3 9a4.500 4.500 0 0 1 9-1 4.500 4.500 0 0 1 9 1c0 3-2 6-9 11Z',
+} as const;
+
+export type Shortcut = keyof typeof SHORTCUT_PATHS;
+
+export function ShortcutIcon({ id }: { id: Shortcut }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d={SHORTCUT_PATHS[id]} />
+    </svg>
+  );
+}
