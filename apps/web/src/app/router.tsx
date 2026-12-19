@@ -32,6 +32,7 @@ const AnnouncementsPage = lazy(() => import('@/features/announcements/Announceme
 const GamesPage = lazy(() => import('@/features/games/GamesPage'));
 const WallPage = lazy(() => import('@/features/wall/WallPage'));
 const PhotosPage = lazy(() => import('@/features/photos/PhotosPage'));
+const MemoriesPage = lazy(() => import('@/features/memories/MemoriesPage'));
 const EventsPage = lazy(() => import('@/features/hq-events/EventsPage'));
 const GuestsPage = lazy(() => import('@/features/hq-guests/GuestsPage'));
 const RsvpBoardPage = lazy(() => import('@/features/hq-guests/RsvpBoardPage'));
@@ -93,6 +94,8 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><WallPage /></Page>;
     case 'photos':
       return <Page><PhotosPage /></Page>;
+    case 'memories':
+      return <Page><MemoriesPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }
@@ -114,6 +117,7 @@ const HQ_PHASE: Record<HqSection, string> = {
   announcements: 'Phase 5b',
   games: 'Phase 6',
   wall: 'Phase 7',
+  memories: 'Phase 9b',
   photos: 'Phase 9',
   gifts: 'Phase 11',
   settings: 'Phase 1',

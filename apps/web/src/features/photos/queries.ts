@@ -2,10 +2,9 @@ import { getSupabase } from '@/lib/supabase';
 import {
   BLINK_THRESHOLD, cullStatuses, type CountRow, type CullFilter, type FaceFilter, type ReviewPhoto, type ReviewStatus, type ReviewTab,
 } from './lib/review';
-import { createSignCache, type SignRequest } from './lib/sign-cache';
+import { createSignCache, type SignRequest } from '@/lib/sign-cache';
+import { signEventMedia } from '@/lib/signed-urls';
 
-const BUCKET = 'event-media';
-const SIGNED_SECONDS = 900;
 export const PAGE_SIZE = 300;
 const RECHECK_MS = 1500;
 
@@ -87,27 +86,15 @@ export async function fetchCounts(projectId: string): Promise<CountRow[]> {
   );
 }
 
-/** path → signed URL; `null` means the object isn't in storage (the worker has not finished uploading it). */
-async function signPaths(paths: readonly string[]): Promise<Map<string, string | null>> {
-  const result = new Map<string, string | null>();
-  if (paths.length === 0) return result;
-  const { data, error } = await getSupabase('hq').storage.from(BUCKET).createSignedUrls([...paths], SIGNED_SECONDS);
-  if (error) throw error;
-  for (const item of data) {
-    if (item.path) result.set(item.path, item.error ? null : item.signedUrl);
-  }
-  return result;
-}
-
 /** One cache per page, so refreshes only sign thumbnails that are new or nearly expired. */
 export function createThumbSigner() {
-  const cache = createSignCache(signPaths);
+  const cache = createSignCache((paths) => signEventMedia(paths));
   return (photos: readonly ReviewPhoto[]) =>
     cache.resolve(photos.map((p): SignRequest => ({ path: p.thumbPath, viewableAtMs: Date.parse(p.receivedAt) })));
 }
 
 export async function signGraded(path: string): Promise<string | null> {
-  return (await signPaths([path])).get(path) ?? null;
+  return (await signEventMedia([path])).get(path) ?? null;
 }
 
 /**

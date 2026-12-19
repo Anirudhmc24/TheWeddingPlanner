@@ -2455,5 +2455,76 @@ await as(DISPLAY_DEV, true, async () => { ok(await failsWith('28000', `select * 
     'the photos read policy is the published-only one');
 }
 
+// --- Phase 9b: guest memories. No migration: HQ members already read every capture row and its bytes ------------
+const MEM = '30000000-0000-4000-8000-0000000009e1';
+const memPath = capPath(EV, GUEST_B, MEM);
+await sup(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [memPath]);
+await sup(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, wall_status)
+  values ($1, $2, $3, $4, $5, 1000, false, 'none')`, [MEM, P, EV, GUEST_B, memPath]);
+{
+  const [r] = await sup(`select pin_to_wall, wall_status from guest_captures where id = $1`, [MEM]);
+  ok(r.pin_to_wall === false && r.wall_status === 'none', 'a guest shot that is not shared on the wall is stored (setup for the memories checks)');
+}
+const memRow = async () => count(`select count(*) n from guest_captures where id = $1`, [MEM]);
+const memBytes = async () => (await db.query(`select private.can_read_event_media($1) v`, [memPath])).rows[0].v;
+for (const [who, uid, anon, sees] of [
+  ['owner', OWNER, false, true], ['planner', PLANNER, false, true], ['staff', STAFF, false, true],
+  ['client_admin', CLIENT, false, true], ['family', FAMILY, false, true], ['viewer', VIEWER, false, true],
+  ['anonymous "owner"', ROGUE, true, false], ['another invited guest', DEV_A, true, false], ['an uninvited guest', DEV_E, true, false],
+  ['walk-in', WD(3), true, false], ['TV display', DISPLAY_DEV, true, false], ['stranger', STRANGER, true, false],
+  ['owner of another organisation', OUTSIDER, false, false],
+]) {
+  await as(uid, anon, async () => {
+    ok((await memRow()) === (sees ? 1 : 0), `${who} ${sees ? 'reads' : 'cannot read'} an unshared guest shot's row`);
+    ok((await memBytes()) === sees, `${who} ${sees ? 'can' : 'cannot'} open an unshared guest shot's image`);
+  });
+}
+await as(DEV_F, true, async () => {
+  ok((await memRow()) === 1, 'the guest who took the shot still reads their own row');
+});
+for (const [who, uid] of [['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    ok(await updatedRows(`update guest_captures set pin_to_wall = true where id = $1`, [MEM]) === 0, `${who} cannot change a guest shot`);
+    ok(await updatedRows(`delete from guest_captures where id = $1`, [MEM]) === 0, `${who} cannot delete a guest shot`);
+  });
+}
+await as(OWNER, false, async () => {
+  // the memories screen counts and lists through the same read policy, by guest name and by event
+  ok(await count(`select count(*) n from guest_captures c join guests g on g.id = c.guest_id and g.project_id = c.project_id
+    where c.project_id = $1 and c.event_id = $2 and c.pin_to_wall = false and g.full_name ilike '%' || (select left(full_name, 3) from guests where id = $3) || '%'`, [P, EV, GUEST_B]) >= 1,
+    'staff can list unshared shots by event and guest name');
+});
+// The wall badge on the memories screen reads pin_to_wall and wall_status, both on guest_captures itself
+// (the moderation table is not needed), so every HQ role gets the same answer, including for a hidden shot.
+const MEM2 = '30000000-0000-4000-8000-0000000009e2';
+const mem2Path = capPath(EV2, GUEST_B, MEM2);
+await sup(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [mem2Path]);
+await sup(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, wall_status)
+  values ($1, $2, $3, $4, $5, 1000, true, 'pending')`, [MEM2, P, EV2, GUEST_B, mem2Path]);
+await sup(`update guest_captures set wall_status = 'hidden' where id = $1`, [MEM2]);
+for (const [who, uid] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF], ['client_admin', CLIENT], ['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    const r = (await db.query(`select pin_to_wall, wall_status from guest_captures where id = $1`, [MEM2])).rows[0];
+    ok(r?.pin_to_wall === true && r?.wall_status === 'hidden', `${who} reads a hidden-from-wall shot as pinned and hidden (the badge cannot be mislabelled as "not shared")`);
+    const u = (await db.query(`select pin_to_wall, wall_status from guest_captures where id = $1`, [MEM])).rows[0];
+    ok(u?.pin_to_wall === false && u?.wall_status === 'none', `${who} reads an unshared shot as not pinned`);
+  });
+}
+// No HQ client role can add a guest photo, and the memories screen only reads.
+// Known gap (ARCHITECTURE section 12): client_admin and family are editors and can still DELETE a capture row through the
+// API (the Phase 7 tier policy is FOR ALL); that is deliberately not asserted here.
+for (const [who, uid] of [['viewer', VIEWER], ['family', FAMILY], ['client_admin', CLIENT]]) {
+  await as(uid, false, async () => {
+    ok(await fails(`insert into guest_captures (project_id, event_id, guest_id, storage_path, bytes) values ($1, $2, $3, $4, 1000)`,
+      [P, EV, GUEST_B, capPath(EV, GUEST_B, '30000000-0000-4000-8000-0000000009e3')]), `${who} cannot add a guest photo`);
+    await db.query(`update guest_captures set caption = 'rewritten by HQ' where id = $1`, [MEM]);
+  });
+  ok((await sup(`select caption from guest_captures where id = $1`, [MEM]))[0].caption === null, `${who} cannot rewrite what the guest wrote (caption unchanged)`);
+}
+await as(VIEWER, false, async () => {
+  ok(await updatedRows(`update guest_captures set wall_status = 'approved' where id = $1`, [MEM2]) === 0, 'viewer cannot change a shot\'s wall status');
+});
+ok((await memRow()) === 1, 'the unshared shot is still stored after all of the above');
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
