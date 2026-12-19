@@ -389,6 +389,12 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - Web: PNG icons, `robots.txt` and `noindex` (private surfaces). Lighthouse 12 has no PWA category, so manifest, icons and offline shell are asserted in Playwright. e2e runs against `vite preview` with a fake Supabase origin and fails on any real Supabase host. The three signed-in journeys are `test.fixme`. Lighthouse SEO below 100 is intentional (`noindex`, `robots.txt` disallow-all on a private app). `038` was applied to production the same day (3 indexes, 2 policies, `retention_purge_enabled` still `'false'`); no types regeneration was needed.
   - `retention_purge_enabled` untouched (`'false'`).
 
+- 2026-12-19, Phase 12, key rotation Pauses 2-3 (owner-run, Claude-verified where stated):
+  - Pause 2: the `media_worker` secret key works in supabase-py 2.34.3 (it sends `apikey` and `Authorization: Bearer`, and both are accepted), so no `httpx` store rewrite. Vercel and local `.env.local` moved to the `default` publishable key. `push-send` and `intake-extract` redeployed with `--no-verify-jwt` (status confirmed `verify_jwt: false`; unauthenticated and garbage-token calls return 401 from the in-code `getUser()` check). `vault-enroll` and `vault-photos` remain undeployed until the VPS and `EMBED_*` secrets exist.
+  - Pause 3: legacy `anon` and `service_role` API keys deactivated (reversible); guest invite, `/hq/login`, the worker probe, a real `push-send` and a real `intake-extract` all passed with no legacy fallback.
+  - **Still open: Pause 4.** The leaked Phase 8 token is a JWT signed by the legacy JWT secret; only the signing-keys migration and revoking that secret kills it.
+  - Pending manual confirmation, deliberately not recorded as passed: the exact anonymous rate-limit rows (600), whether the named `edge_functions` key exists, the Auth Hooks check and a legacy "last used" snapshot, and the first `anonymise-expired-pledges` run in `cron.job_run_details` (21:45 UTC, 2026-12-19). `retention_purge_enabled` is still `'false'`.
+
 ## 13. Android APK packaging (Capacitor) — planned, "Phase 13"
 
 *Design only; nothing here is built yet. See PLAN.md "Phase 13 — Android APK Packaging (Capacitor)".*
