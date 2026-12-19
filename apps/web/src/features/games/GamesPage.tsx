@@ -179,7 +179,7 @@ function GameEditor({ row, events, battleOff, onDone, onCancel }: {
         </p>
       </div>
       {sideScope !== 'both' && battleOff ? (
-        <p role="note" className="text-warn">
+        <p role="note" className="text-warn-text">
           The team battle is off. Guests can’t pick a side yet, so only guests already placed on the {SIDE_LABEL[sideScope]} (by their household or by you under Guests) can play this round, and nobody sees standings. Start the battle above when you’re ready.
         </p>
       ) : null}

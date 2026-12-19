@@ -337,7 +337,7 @@ function IssuedLinks({ links, book, events, onClose }: { links: IssuedLink[]; bo
   return (
     <div role="dialog" aria-label="New invite links" className="space-y-2 rounded-card border border-warn bg-panel p-3">
       <p className="font-semibold">New invite links</p>
-      <p className="text-warn">These are shown once. Copy, download or send them before you close this. Issuing again replaces them.</p>
+      <p className="text-warn-text">These are shown once. Copy, download or send them before you close this. Issuing again replaces them.</p>
       <ErrorLine message={venues.error ? `Venue names couldn’t be loaded, so messages leave them out: ${venues.error}` : null} />
       <label className="flex items-center gap-2">
         <span className="text-muted">Messages in</span>

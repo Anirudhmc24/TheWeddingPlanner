@@ -56,7 +56,7 @@ function TvDisplays() {
     <Section title="TV displays">
       {link ? (
         <div className="mb-3 space-y-2 rounded-card border border-warn p-2">
-          <p className="text-warn">Open this link on the projector. It is shown once.</p>
+          <p className="text-warn-text">Open this link on the projector. It is shown once.</p>
           <code className="block break-all">{link}</code>
           <div className="flex items-center gap-2">
             <button type="button" className={hqButtonQuiet} onClick={() => void copy(link)}>Copy link</button>

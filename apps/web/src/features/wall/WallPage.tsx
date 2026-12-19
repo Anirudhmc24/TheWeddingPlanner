@@ -160,7 +160,7 @@ function QueueCard({
         {capture.moderatedAt ? <p className="text-muted">Decided {formatWhen(capture.moderatedAt, timezone)}</p> : null}
       </div>
       {confirming && warning ? (
-        <p role="alert" className="mt-2 rounded-card border border-warn p-2 text-warn">{warning}</p>
+        <p role="alert" className="mt-2 rounded-card border border-warn p-2 text-warn-text">{warning}</p>
       ) : null}
       {actions.length > 0 ? (
         <div className="mt-2 flex flex-wrap gap-2">

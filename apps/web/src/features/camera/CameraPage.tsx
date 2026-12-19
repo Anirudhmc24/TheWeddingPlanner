@@ -395,7 +395,7 @@ function PinRow({ capture, onChanged, onError }: { capture: MyCapture; onChanged
         />
         Share on the live wall
       </label>
-      {label ? <p className={label.tone === 'ok' ? 'text-ok' : label.tone === 'warn' ? 'text-warn' : 'text-muted'}>{label.text}</p> : null}
+      {label ? <p className={label.tone === 'ok' ? 'text-ok' : label.tone === 'warn' ? 'text-warn-text' : 'text-muted'}>{label.text}</p> : null}
     </div>
   );
 }

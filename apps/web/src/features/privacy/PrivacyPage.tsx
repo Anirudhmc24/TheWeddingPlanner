@@ -72,7 +72,7 @@ function RetentionCard({ retention, projectId, timeZone }: { retention: Retentio
       actions={<Badge tone={retention.purgeEnabled ? 'ok' : 'muted'}>{retention.purgeEnabled ? 'Purge on' : 'Purge off'}</Badge>}
     >
       {notices.map((n) => (
-        <p key={n.text} role={n.tone === 'warn' ? 'alert' : 'status'} className={`mb-2 ${n.tone === 'warn' ? 'text-warn' : 'text-muted'}`}>
+        <p key={n.text} role={n.tone === 'warn' ? 'alert' : 'status'} className={`mb-2 ${n.tone === 'warn' ? 'text-warn-text' : 'text-muted'}`}>
           {n.text}
         </p>
       ))}
@@ -214,7 +214,7 @@ function WithdrawDialog({ row, onClose, onDone }: { row: BiometricRequest; onClo
         <span className="text-muted">Why (kept in the audit log, {REASON_MAX} characters at most)</span>
         <input className={hqInput} value={reason} maxLength={REASON_MAX} onChange={(e) => setReason(e.target.value)} />
       </label>
-      {reason && problem ? <p className="text-warn">{problem}</p> : null}
+      {reason && problem ? <p className="text-warn-text">{problem}</p> : null}
       <ErrorLine message={error} />
       <div className="flex gap-2">
         <button type="button" className={hqButtonPrimary} disabled={pending || problem !== null} onClick={() => void confirm()}>

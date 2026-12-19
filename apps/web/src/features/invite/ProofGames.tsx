@@ -269,7 +269,7 @@ function PromptRow({ prompt, proof, state, url, canTry, onPick }: {
   onPick: () => void;
 }) {
   const view = stateView(state, proof);
-  const tone = view.tone === 'ok' ? 'text-ok' : view.tone === 'warn' ? 'text-warn' : 'text-muted';
+  const tone = view.tone === 'ok' ? 'text-ok' : view.tone === 'warn' ? 'text-warn-text' : 'text-muted';
   const retry = state === 'rejected' && proof && canResubmit(proof.status, proof.attempt);
   return (
     <li className="flex gap-3 py-3">

@@ -221,12 +221,12 @@ export function MemoriesPage() {
           {exportState ? (
             <div className="space-y-2 rounded-card border border-line bg-panel p-3" role="region" aria-label="Download">
               {exportState.tooMany ? (
-                <p className="text-warn">That is more than {MAX_DOWNLOAD} photos. Narrow it down by event, guest or camera, then try again.</p>
+                <p className="text-warn-text">That is more than {MAX_DOWNLOAD} photos. Narrow it down by event, guest or camera, then try again.</p>
               ) : (
                 <>
                   <p>
                     <span className="tabular-nums">{exportState.ready.length}</span> ready
-                    {exportState.pending > 0 ? <> · <span className="tabular-nums text-warn">{exportState.pending}</span> still uploading</> : null}
+                    {exportState.pending > 0 ? <> · <span className="tabular-nums text-warn-text">{exportState.pending}</span> still uploading</> : null}
                     {exportState.ready.length > 0 ? (
                       <>. They come in <span className="tabular-nums">{parts.length}</span> {parts.length === 1 ? 'zip file' : `zip files of up to ${ZIP_PART_SIZE}`}. Your browser may ask to allow several downloads.</>
                     ) : '. Nothing to download yet.'}
@@ -250,7 +250,7 @@ export function MemoriesPage() {
               {progress ? (
                 <p role="status" className="tabular-nums text-muted">Part {progress.part} of {parts.length}: {progress.done} of {progress.total} photos…</p>
               ) : null}
-              {notes.map((note) => <p key={note} className="text-warn">{note}</p>)}
+              {notes.map((note) => <p key={note} className="text-warn-text">{note}</p>)}
             </div>
           ) : null}
 

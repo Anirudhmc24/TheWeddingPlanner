@@ -4,7 +4,7 @@
  * Design tokens. Components use semantic utilities only (bg-bg, text-fg,
  * border-line, bg-accent, ...) and never raw hex values. The surface theme is
  * picked by data-theme on each layout root:
- *   hq     → dense operations cockpit (13px base, tabular numbers, slate)
+ *   hq     → dense operations cockpit (13px base, tabular numbers, stone + forest)
  *   invite → warm editorial concierge (17px base, serif display, ivory/marigold)
  *   tv     → ambient projector wall (dark, oversized type)
  */
@@ -18,28 +18,51 @@
   --color-accent-fg: var(--wh-accent-fg);
   --color-ok: var(--wh-ok);
   --color-warn: var(--wh-warn);
+  --color-warn-text: var(--wh-warn-text);
   --color-danger: var(--wh-danger);
+  --color-danger-soft: var(--wh-danger-soft);
+  --color-well: var(--wh-surface-well);
+  --color-line-control: var(--wh-border-control);
   --color-sindoor: var(--wh-sindoor);
   --color-instax-paper: var(--wh-instax-paper);
   --color-instax-ink: var(--wh-instax-ink);
   --color-bride: var(--wh-bride);
   --color-groom: var(--wh-groom);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: var(--wh-font-display);
   --radius-card: var(--wh-radius);
 }
 
+/*
+ * Palette shared by the light surfaces. The themes below map it onto the semantic variables, so a
+ * client's colours can be changed by overriding these on a layout root.
+ * --wh-muted and --wh-danger are semantic already and are only redeclared by the dark TV theme.
+ */
+:root {
+  --wh-hq-bg: #f7f6f2;
+  --wh-surface: #ffffff;
+  --wh-surface-well: #f4ece0;
+  --wh-border: #e6dac8;
+  /* Edges of form controls: at least 3:1 against every light surface. */
+  --wh-border-control: #8c7c6b;
+  --wh-ink: #241a13;
+  --wh-muted: #5e5146;
+  --wh-forest: #1f4d3e;
+  /* Warning words. --wh-warn stays the fill and border colour. */
+  --wh-warn-text: #9c570e;
+  --wh-danger: #8a2d2a;
+  --wh-danger-soft: #fdeceb;
+}
+
 [data-theme="hq"] {
-  --wh-bg: #f8fafc;
-  --wh-panel: #ffffff;
-  --wh-fg: #0f172a;
-  --wh-muted: #64748b;
-  --wh-line: #e2e8f0;
-  --wh-accent: #1d4ed8;
+  --wh-bg: var(--wh-hq-bg);
+  --wh-panel: var(--wh-surface);
+  --wh-fg: var(--wh-ink);
+  --wh-line: var(--wh-border);
+  --wh-accent: var(--wh-forest);
   --wh-accent-fg: #ffffff;
-  --wh-ok: #15803d;
+  --wh-ok: var(--wh-forest);
   --wh-warn: #b45309;
-  --wh-danger: #b91c1c;
   --wh-sindoor: var(--wh-danger);
   --wh-font-display: var(--font-sans);
   --wh-radius: 6px;
@@ -53,20 +76,18 @@
 }
 
 [data-theme="invite"] {
-  --wh-bg: #fdf6ec;
-  --wh-panel: #fffaf3;
-  --wh-fg: #2b1d14;
-  --wh-muted: #7a6656;
-  --wh-line: #ead9c3;
+  --wh-bg: #fffaf3;
+  --wh-panel: var(--wh-surface);
+  --wh-fg: var(--wh-ink);
+  --wh-line: var(--wh-border);
   --wh-accent: #c97a1d;
   /* Dark ink on marigold: 5.17:1 (WCAG AA needs 4.5:1). Ivory on this marigold was 3.22:1. */
   --wh-accent-fg: #2a1604;
-  --wh-ok: #4d7c3a;
+  --wh-ok: var(--wh-forest);
   --wh-warn: #c97a1d;
-  --wh-danger: #a3323f;
   /* Sindoor: the single ceremonial accent (monogram seal, active tab marker). */
   --wh-sindoor: #c2371f;
-  --wh-font-display: "Fraunces", "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --wh-font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
   --wh-radius: 18px;
   /* Instax print: warm white paper, dark ink. */
   --wh-instax-paper: #fffdf8;
@@ -75,6 +96,7 @@
   --wh-groom: #2f6f73;
   font-size: 17px;
   line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
 
 [data-theme="tv"] {
@@ -87,9 +109,13 @@
   --wh-accent-fg: #120d0a;
   --wh-ok: #86c06c;
   --wh-warn: #e8a33d;
+  --wh-warn-text: #e8a33d;
   --wh-danger: #e0707d;
+  --wh-danger-soft: #3a1f22;
+  --wh-surface-well: #2a201a;
+  --wh-border-control: #b9a58f;
   --wh-sindoor: #e0707d;
-  --wh-font-display: "Fraunces", Georgia, serif;
+  --wh-font-display: "Fraunces Variable", Georgia, serif;
   --wh-radius: 24px;
   --wh-instax-paper: #fffdf8;
   --wh-instax-ink: #3a2a1d;
@@ -97,6 +123,14 @@
   --wh-groom: #6fcfd0;
   font-size: 24px;
   line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* iOS Safari zooms into a focused control under 16px. Touch screens only, so the desktop cockpit stays dense. */
+@media (pointer: coarse) {
+  [data-theme] :is(input, select, textarea) {
+    font-size: max(16px, 1em);
+  }
 }
 
 /* TV slide change: one slow crossfade, or a plain cut when motion is reduced. */

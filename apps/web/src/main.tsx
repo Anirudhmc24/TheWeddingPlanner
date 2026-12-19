@@ -5,6 +5,10 @@ import { registerSW } from 'virtual:pwa-register';
 import { router } from './app/router';
 import { installStore } from './app/pwa/install-store';
 import { updateStore } from './app/pwa/update-store';
+// Self-hosted so the invitation renders offline and no request leaves for a font CDN.
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
+import '@fontsource-variable/fraunces/wght.css';
+import '@fontsource-variable/fraunces/wght-italic.css';
 import './styles/index.css';
 
 const rootEl = document.getElementById('root');

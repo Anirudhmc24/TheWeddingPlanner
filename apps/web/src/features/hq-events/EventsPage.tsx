@@ -218,7 +218,7 @@ function EventForm({ event, venues, onDone, onCancel }: { event: EventRow | null
         <Field label="Reveal time (disposable)"><input type="datetime-local" className={hqInput} value={revealAt} onChange={(e) => setRevealAt(e.target.value)} /></Field>
       </div>
       {cameraKind === 'disposable' && !revealAt ? (
-        <p className="text-warn">With no reveal time, guests can’t see their disposable photos until you set one.</p>
+        <p className="text-warn-text">With no reveal time, guests can’t see their disposable photos until you set one.</p>
       ) : null}
       <Field label="Description (guests see this)"><textarea className={hqInput} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <ErrorLine message={error} />

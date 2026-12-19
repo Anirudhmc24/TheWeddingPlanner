@@ -122,7 +122,7 @@ export function ProofGameDetail({ game, onGameChanged, onDeleted }: { game: Game
             ))}
           </ol>
         )}
-        {boardProblem ? <p className={data && data.questions.length < size * size ? 'text-warn' : 'text-muted'}>{boardProblem}</p> : null}
+        {boardProblem ? <p className={data && data.questions.length < size * size ? 'text-warn-text' : 'text-muted'}>{boardProblem}</p> : null}
 
         <div className="flex flex-wrap items-center gap-2">
           {role.canEdit && !editing ? (
@@ -275,7 +275,7 @@ function PromptEditor({ game, row, nextSort, photos, onDone, onCancel }: {
           <input className={hqInput} inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value)} />
         </Field>
       </div>
-      {photos > 0 ? <p className="text-warn">{photos} {photos === 1 ? 'photo is' : 'photos are'} in. Changing the wording can make them confusing.</p> : null}
+      {photos > 0 ? <p className="text-warn-text">{photos} {photos === 1 ? 'photo is' : 'photos are'} in. Changing the wording can make them confusing.</p> : null}
       <ErrorLine message={problem ?? error} />
       <div className="flex items-center gap-2">
         <button type="submit" className={hqButtonPrimary} disabled={pending}>{row ? 'Save' : game.kind === 'bingo' ? 'Add square' : 'Add prompt'}</button>

@@ -35,6 +35,6 @@ export function Loading({ what }: { what: string }) {
 }
 
 export function Badge({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'ok' | 'warn' | 'danger' | 'accent' }) {
-  const color = { muted: 'text-muted', ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', accent: 'text-accent' }[tone];
+  const color = { muted: 'text-muted', ok: 'text-ok', warn: 'text-warn-text', danger: 'text-danger', accent: 'text-accent' }[tone];
   return <span className={`rounded-card border border-line px-1.5 text-xs ${color}`}>{children}</span>;
 }

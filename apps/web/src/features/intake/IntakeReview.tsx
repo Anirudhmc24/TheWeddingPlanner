@@ -128,7 +128,7 @@ function Decision({
           Extraction failed{row.extraction_error ? ` (${row.extraction_error})` : ''}. You can retry, or fill the form in by hand.
         </p>
       ) : null}
-      {row.status === 'pending' ? <p className="text-warn">Not extracted yet. Run extraction, or fill the form in by hand.</p> : null}
+      {row.status === 'pending' ? <p className="text-warn-text">Not extracted yet. Run extraction, or fill the form in by hand.</p> : null}
       <ReviewEditor
         key={`${row.id}:${row.updated_at}`}
         row={row}
@@ -206,7 +206,7 @@ function ReviewEditor({
     <>
       {extracted && extracted.confidenceNotes.length > 0 ? (
         <Section title="Check these">
-          <ul className="list-disc space-y-0.5 pl-4 text-warn">
+          <ul className="list-disc space-y-0.5 pl-4 text-warn-text">
             {extracted.confidenceNotes.map((note, i) => (
               <li key={i}>{note}</li>
             ))}

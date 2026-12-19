@@ -361,7 +361,7 @@ function QuestionEditor({ game, kind, row, nextSort, correct, answered, internal
           )}
         </div>
       ) : null}
-      {answered > 0 ? <p className="text-warn">{answered} answers are in. Changing the options can make them confusing.</p> : null}
+      {answered > 0 ? <p className="text-warn-text">{answered} answers are in. Changing the options can make them confusing.</p> : null}
       <ErrorLine message={problem ?? error} />
       <div className="flex items-center gap-2">
         <button type="submit" className={hqButtonPrimary} disabled={pending}>{row ? 'Save question' : 'Add question'}</button>

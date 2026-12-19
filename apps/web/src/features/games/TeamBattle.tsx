@@ -108,7 +108,7 @@ export function TeamBattle({ onChanged }: { onChanged?: () => void }) {
                   <span className="text-muted">{declared ? 'Guests and the wall show the winner.' : 'Shows the winner to guests and on the wall.'}</span>
                 </div>
               ) : null}
-              {!data.on ? <p className="text-warn">While the battle is off, guests see no standings and can’t pick a side. Side rounds can still be played by guests already placed on that side.</p> : null}
+              {!data.on ? <p className="text-warn-text">While the battle is off, guests see no standings and can’t pick a side. Side rounds can still be played by guests already placed on that side.</p> : null}
             </div>
 
             <div className="space-y-2">

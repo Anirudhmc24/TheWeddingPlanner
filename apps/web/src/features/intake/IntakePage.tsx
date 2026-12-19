@@ -123,7 +123,7 @@ export function IntakePage() {
         <p className="text-muted">Share or paste a vendor message, check the extracted fields against the original, then approve.</p>
       </header>
       {notice ? (
-        <p role="status" className="rounded-card border border-line bg-panel px-3 py-1.5 text-warn">
+        <p role="status" className="rounded-card border border-line bg-panel px-3 py-1.5 text-warn-text">
           {notice}
         </p>
       ) : null}
@@ -217,7 +217,7 @@ function AddIntake({ onAdd }: { onAdd: (text: string | null, files: File[]) => P
             </button>
           ) : null}
         </div>
-        {skipped.length > 0 ? <p className="text-warn">Skipped: {skipped.join('; ')}</p> : null}
+        {skipped.length > 0 ? <p className="text-warn-text">Skipped: {skipped.join('; ')}</p> : null}
         <ErrorLine message={action.error} />
       </form>
     </Section>

@@ -523,7 +523,7 @@ function ScheduleSection({
           {rows.length === 0 ? <tr><td className="text-muted">No schedule yet.</td></tr> : null}
         </tbody>
       </table>
-      {mismatch ? <p className="mt-1 text-warn">{mismatch}</p> : null}
+      {mismatch ? <p className="mt-1 text-warn-text">{mismatch}</p> : null}
       {editable ? (
         <form onSubmit={(e) => void onAdd(e)} className="mt-2 flex flex-wrap items-end gap-2">
           <Field label="Milestone"><input className={hqInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Advance" /></Field>
