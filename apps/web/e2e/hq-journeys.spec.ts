@@ -24,7 +24,7 @@ test.describe('signed-in HQ journeys (mocked Supabase, strict network guard)', (
     await expect(page.getByRole('button', { name: /Photo, 2 faces, selected/ })).toHaveCount(1);
     await first.press('p');
 
-    await expect(page.getByRole('status')).toContainText('1 photo published.');
+    await expect(page.getByRole('status').filter({ hasText: '1 photo published.' })).toBeVisible();
     expect(db.log).toContain('RPC set_photo_review');
     await expect(page.getByRole('tab', { name: /Waiting/ })).toContainText('2');
     await expect(page.getByRole('tab', { name: /Published/ })).toContainText('1');

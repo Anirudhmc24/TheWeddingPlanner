@@ -14,6 +14,7 @@ export interface VaultStatus {
 
 export type VaultStep =
   | 'walk_in' // joined with the venue code: the vault is for invited guests
+  | 'soon' // the backend isn't deployed yet: no consent, no selfie
   | 'closed' // the photo-finding window has ended
   | 'notice_updated' // the live notice isn't one this app can show: refresh
   | 'consent' // read the notice, tick, continue
@@ -21,8 +22,9 @@ export type VaultStep =
   | 'gallery'; // enrolled
 
 /** Which screen to show. The database decides every rule; this only names the screen. */
-export function vaultStep(status: VaultStatus): VaultStep {
+export function vaultStep(status: VaultStatus, open: boolean): VaultStep {
   if (status.walkIn) return 'walk_in';
+  if (!open) return 'soon';
   if (!status.consented) {
     if (!status.windowOpen) return 'closed';
     return noticeFor(status.currentPolicyVersion) ? 'consent' : 'notice_updated';

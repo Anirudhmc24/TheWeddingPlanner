@@ -13,21 +13,21 @@ const base: VaultStatus = {
 
 describe('vaultStep', () => {
   it('sends a walk-in to the friendly message, whatever else is true', () => {
-    expect(vaultStep({ ...base, walkIn: true, consented: true, enrolled: true })).toBe('walk_in');
+    expect(vaultStep({ ...base, walkIn: true, consented: true, enrolled: true }, true)).toBe('walk_in');
   });
   it('asks for consent while the window is open and the notice is known', () => {
-    expect(vaultStep(base)).toBe('consent');
+    expect(vaultStep(base, true)).toBe('consent');
   });
   it('closes when the window has ended and there is no consent', () => {
-    expect(vaultStep({ ...base, windowOpen: false })).toBe('closed');
+    expect(vaultStep({ ...base, windowOpen: false }, true)).toBe('closed');
   });
   it('refuses to show a consent screen for a notice version the app has no words for', () => {
-    expect(vaultStep({ ...base, currentPolicyVersion: '2099-01-v9' })).toBe('notice_updated');
-    expect(vaultStep({ ...base, currentPolicyVersion: null })).toBe('notice_updated');
+    expect(vaultStep({ ...base, currentPolicyVersion: '2099-01-v9' }, true)).toBe('notice_updated');
+    expect(vaultStep({ ...base, currentPolicyVersion: null }, true)).toBe('notice_updated');
   });
   it('goes to the selfie, then the gallery', () => {
-    expect(vaultStep({ ...base, consented: true })).toBe('selfie');
-    expect(vaultStep({ ...base, consented: true, enrolled: true })).toBe('gallery');
+    expect(vaultStep({ ...base, consented: true }, true)).toBe('selfie');
+    expect(vaultStep({ ...base, consented: true, enrolled: true }, true)).toBe('gallery');
   });
 });
 

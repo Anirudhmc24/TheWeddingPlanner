@@ -27,6 +27,6 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}/hq/login`,
     reuseExistingServer: !process.env['CI'],
     timeout: 180_000,
-    env: { VITE_SUPABASE_URL: E2E_SUPABASE_URL, VITE_SUPABASE_ANON_KEY: 'e2e-publishable-key' },
+    env: { VITE_SUPABASE_URL: E2E_SUPABASE_URL, VITE_SUPABASE_ANON_KEY: 'e2e-publishable-key', VITE_VAULT_OPEN: 'true' },
   },
 });

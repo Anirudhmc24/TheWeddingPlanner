@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useInvite } from '@/features/invite/InviteContext';
 import { Card, PageTitle, Status } from '@/features/invite/ui/kit';
 import { guestButton } from '@/features/invite/ui/styles';
+import { readPublicEnv } from '@/lib/env';
 import { useAction, useAsync } from '@/lib/useAsync';
 import { ConsentCard, type ConsentSubmit } from './ConsentCard';
 import { consentMessage } from './lib/errors';
@@ -47,7 +48,7 @@ export function VaultPage() {
   }
 
   const data = status.data;
-  const step = data ? vaultStep(data) : null;
+  const step = data ? vaultStep(data, readPublicEnv().vaultOpen) : null;
   const notice = data ? noticeFor(data.currentPolicyVersion) : null;
 
   return (
@@ -59,6 +60,26 @@ export function VaultPage() {
         <Card>
           <p className="text-center text-pretty">The photo finder is for invited guests. Games, the camera and wishes are all yours to enjoy.</p>
         </Card>
+      ) : null}
+
+      {step === 'soon' ? (
+        <Card>
+          <p className="text-center text-pretty">Your photos will appear here after the celebrations begin. There’s nothing you need to do yet.</p>
+        </Card>
+      ) : null}
+
+      {/* A yes already given can always be taken back, even while the photo finder is not open. */}
+      {step === 'soon' && data?.consented ? (
+        <div className="text-center">
+          <button type="button" className="min-h-11 px-3 text-sm text-muted underline" disabled={withdraw.pending} onClick={() => void deleteFaceData()}>
+            Changed your mind? Take back my yes
+          </button>
+          {deleteError ? (
+            <p role="alert" className="text-sm text-danger">
+              {deleteError}
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {step === 'closed' ? (

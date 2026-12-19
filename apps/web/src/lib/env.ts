@@ -3,6 +3,8 @@ export interface PublicEnv {
   supabaseUrl: string;
   supabaseAnonKey: string;
   vapidPublicKey: string | null;
+  /** The Photo Vault takes consent and selfies only once its backend is deployed (RUNBOOK section 6). */
+  vaultOpen: boolean;
 }
 
 export function readPublicEnv(source: Record<string, string | undefined> = import.meta.env): PublicEnv {
@@ -15,5 +17,6 @@ export function readPublicEnv(source: Record<string, string | undefined> = impor
     supabaseUrl,
     supabaseAnonKey,
     vapidPublicKey: source['VITE_VAPID_PUBLIC_KEY'] || null,
+    vaultOpen: source['VITE_VAULT_OPEN'] === 'true',
   };
 }

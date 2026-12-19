@@ -87,7 +87,7 @@ Every step cleans up afterwards: test rows, storage objects, temporary camera cr
 **A. Deploy and `/embed` smoke** (owner approves each production step)
 1. `curl -sS https://<host>/healthz` -> `{"ok":true}`; `curl -si -X POST https://<host>/embed` -> `401`.
 2. Set function secrets `EMBED_API_URL=https://<host>` and `EMBED_API_TOKEN` (same token as the worker). Names only here.
-3. Deploy `vault-enroll` and `vault-photos`.
+3. Deploy `vault-enroll` and `vault-photos`. Then set `VITE_VAULT_OPEN=true` on Vercel and redeploy; until then the Vault tab only says photos come later.
 4. As a test guest, give consent, enrol a selfie, run a match, then withdraw. Confirm `my_vault_status()` shows nothing left and the enrolment row is gone.
 5. **Real-phone upload shape:** enrol from an actual iPhone and Android phone browser. `vault-enroll` refuses a request with no `Content-Length`, so confirm real devices send one (multipart from `FormData` normally does) rather than chunked encoding.
 6. Cleanup: delete the test guest/consent, any enrolment row, and any storage objects.
