@@ -146,8 +146,8 @@ await as(GUEST_DEV, true, async () => {
     'guest cannot upload into pro/ path');
   ok(await fails(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [`${P}/${EV}/guest/${CHILD}/${CAP1}.webp`]),
     "guest cannot upload into another guest's path");
-  await db.query(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true)`, [P, GUEST]);
-  ok(await fails(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true)`, [P, CHILD]),
+  await db.query(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, '2027-01-v1', true)`, [P, GUEST]);
+  ok(await fails(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, '2027-01-v1', true)`, [P, CHILD]),
     'guest cannot grant biometric consent for another person');
 });
 await as(CLIENT, false, async () => {
@@ -205,7 +205,7 @@ await as(GUEST_DEV, true, async () => {
 });
 
 // --- biometrics (worker = service role → here postgres)
-const emb = (x) => `[${Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : i === 1 ? x : 0)).join(',')}]`;
+const emb = (x) => `[${Array.from({ length: 128 }, (_, i) => (i === 0 ? 1 : i === 1 ? x : 0)).join(',')}]`;
 const PH1 = '40000000-0000-4000-8000-0000000000a1';
 const proPaths = (id, event = EV, project = P) => [`${project}/${event}/pro/${id}/graded.jpg`, `${project}/${event}/pro/${id}/thumb.webp`];
 const ph = (await db.query(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb, face_count)
@@ -2403,7 +2403,7 @@ for (const [who, uid, anon] of [
 
 // the Photo Vault gate: waiting, hidden and private-event photos never reach match_my_photos
 const consent9 = async (guest) => {
-  const c = (await sup(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, 'v1', true) returning id`, [P, guest]))[0].id;
+  const c = (await sup(`insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, '2027-01-v1', true) returning id`, [P, guest]))[0].id;
   await sup(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`, [guest, P, c, emb(0)]);
 };
 await consent9(GUEST); await consent9(GUEST_B);
@@ -2597,6 +2597,338 @@ await as(DEV_A, true, async () => {
   ok(pol.length === 1 && pol[0].polname === 'hq_delete' && pol[0].polcmd === 'd', 'no for-all policy remains on guest_captures; delete and insert are separate policies');
 }
 
+
+// --- Phase 10: Photo Vault consent, SFace vectors, retention (032-034) -----------------------------------------
+const POL = (await sup(`select value from app_config where key = 'biometric_policy_version'`))[0].value;
+const U10 = (n) => `5a000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+const [DA, DM, D3] = [U10(1), U10(2), U10(3)];       // devices: adult who consents, minor who consents, adult who never does
+const [G1, GM, G3] = [U10(11), U10(12), U10(13)];    // their guests
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true), ($2, true), ($3, true)`, [DA, DM, D3]);
+await sup(`insert into guests (id, project_id, full_name, age_group) values ($1, $4, 'Vault Adult', 'adult'), ($2, $4, 'Vault Minor', 'child'), ($3, $4, 'Vault Skipper', 'adult')`, [G1, GM, G3, P]);
+await sup(`insert into guest_sessions (auth_user_id, guest_id, project_id) values ($1, $4, $7), ($2, $5, $7), ($3, $6, $7)`, [DA, DM, D3, G1, GM, G3, P]);
+const consentSql = `insert into biometric_consents (project_id, guest_id, policy_version, granted, guardian_name, guardian_relation) values ($1, $2, $3, true, $4, $5)`;
+const status = async () => (await db.query(`select * from my_vault_status()`)).rows[0];
+
+// consent guard
+await as(DA, true, async () => {
+  ok(await failsWith('22023', consentSql, [P, G1, 'v0-old', null, null]), 'consent to a stale notice version is refused');
+  ok(await failsWith('22023', `insert into biometric_consents (project_id, guest_id, policy_version, granted) values ($1, $2, $3, false)`, [P, G1, POL]), 'a consent row must be a grant');
+  ok(await fails(consentSql, [P, G3, POL, null, null]), 'a guest cannot consent for another guest (RLS)');
+  const before = await status();
+  ok(before.consented === false && before.enrolled === false && before.window_open === true && before.walk_in === false
+     && before.current_policy_version === POL, 'status before consent: not consented, window open, current notice reported');
+  ok(await failsWith('42501', `select * from vault_enrollment_ticket()`), 'no consent, no enrollment ticket');
+  ok(await count(`select count(*) n from match_my_photos(false, 0.0)`) === 0, 'no consent, no matches');
+  await db.query(consentSql, [P, G1, POL, null, null]);
+  const after = await status();
+  ok(after.consented === true && after.consent_policy_version === POL && after.enrolled === false, 'status after consent: consented, not yet enrolled');
+  ok(await failsWith('23505', consentSql, [P, G1, POL, null, null]), 'only one active consent per guest');
+  const t = (await db.query(`select * from vault_enrollment_ticket()`)).rows[0];
+  ok(t.guest_id === G1 && t.project_id === P && t.consent_id, 'the ticket names this guest, this project and the active consent');
+});
+await as(DM, true, async () => {
+  ok((await status()).is_minor === true, 'status flags a minor');
+  ok(await failsWith('22023', consentSql, [P, GM, POL, null, null]), 'a minor cannot consent without a guardian');
+  ok(await failsWith('22023', consentSql, [P, GM, POL, 'Ravi', '  ']), 'a blank guardian relation is refused');
+  await db.query(consentSql, [P, GM, POL, 'Ravi Kumar', 'father']);
+  ok((await status()).consented === true, 'a minor consents with a guardian on record');
+});
+await as(D3, true, async () => {
+  ok((await status()).consented === false, 'a guest who never opted in has no consent');
+  ok(await failsWith('42501', `select * from vault_enrollment_ticket()`), 'no ticket without consent (second guest)');
+});
+await as(WD(3), true, async () => {
+  ok(await failsWith('42501', consentSql, [P, WG, POL, null, null]), 'a walk-in cannot consent (guard, same code as the 028 policy)');
+  ok(await failsWith('42501', `select * from vault_enrollment_ticket()`), 'a walk-in gets no enrollment ticket');
+  const s2 = await status();
+  ok(s2.walk_in === true && s2.consented === false, 'a walk-in sees walk_in = true and no consent');
+  ok(await count(`select count(*) n from match_my_photos(false, 0.0)`) === 0, 'a walk-in matches nothing');
+});
+for (const [who, uid, anon] of [['TV display', DISPLAY_DEV, true], ['owner (no guest session)', OWNER, false], ['stranger', STRANGER, true]]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('28000', `select * from my_vault_status()`), `${who} has no vault status`);
+    ok(await failsWith('28000', `select * from vault_enrollment_ticket()`), `${who} gets no enrollment ticket`);
+  });
+}
+
+// the service role (vault-enroll) stores the enrollment; the trigger re-checks consent
+const consentOf = async (guest) => (await sup(`select id from biometric_consents where guest_id = $1 and withdrawn_at is null order by created_at desc limit 1`, [guest]))[0]?.id;
+const enrol = async (guest, vec = emb(0)) => sup(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)
+  on conflict (guest_id) do update set embedding = excluded.embedding, consent_id = excluded.consent_id, expires_at = excluded.expires_at`, [guest, P, await consentOf(guest), vec]);
+const enrolled = async (guest) => (await sup(`select count(*)::int n from guest_face_enrollments where guest_id = $1`, [guest]))[0].n;
+ok(await failsSup('42501', `insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`,
+  [G3, P, await consentOf(G1), emb(0)]), "an enrollment cannot ride on another guest's consent");
+await enrol(G1);
+ok(await enrolled(G1) === 1, 'the service role stores the enrollment for a consenting guest');
+ok(await fails(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`,
+  [GM, P, await consentOf(GM), `[${Array(512).fill(0).join(',')}]`]), '512-d vectors no longer fit the enrollment column');
+ok(await failsSup('23514', `insert into photo_faces (photo_id, project_id, event_id, bbox, embedding, model) values ($1, $2, $3, '{0,0,1,1}', $4, 'buffalo_l')`, [PH1, P, EV, emb(0.1)]),
+  'a vector of any other model is refused');
+await as(DA, true, async () => { ok((await status()).enrolled === true, 'status shows the guest is enrolled'); });
+
+// the vault gate on SFace vectors
+const P10 = (i) => `5b000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;
+const mk10 = async (i, event, { review = 'published', faces = 1, vec = emb(0.05) } = {}) => {
+  const [g, t] = proPaths(P10(i), event);
+  await sup(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb, face_count) values ($1, $2, $3, $4, $5, $6, $7)`,
+    [P10(i), P, event, `${String(i).padStart(2, '0')}`.repeat(32), g, t, faces]);
+  await sup(`insert into storage.objects (bucket_id, name) values ('event-media', $1), ('event-media', $2)`, [g, t]);
+  if (review !== 'pending') await sup(`update photos set review_status = $2 where id = $1`, [P10(i), review]);
+  await sup(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding) values ($1, $2, $3, '{0,0,1,1}', $4)`, [P10(i), P, event, vec]);
+};
+await mk10(1, EV); await mk10(2, EV, { review: 'pending' }); await mk10(3, EV, { review: 'hidden' });
+await mk10(4, PRIV2); await mk10(5, EV, { vec: emb(5) }); await mk10(6, EV, { faces: 2 });
+const mine10 = [1, 2, 3, 4, 5, 6].map(P10);
+const got10 = async (solo = false, th = 0.0) => (await db.query(`select photo_id from match_my_photos($1, $2)`, [solo, th])).rows.map((r) => r.photo_id).filter((id) => mine10.includes(id)).sort();
+await as(DA, true, async () => {
+  const m = await got10();
+  ok(m.length === 2 && m.includes(P10(1)) && m.includes(P10(6)), 'an enrolled guest matches published photos of public events only');
+  ok(!m.includes(P10(2)) && !m.includes(P10(3)), 'waiting and hidden photos never match');
+  ok(!m.includes(P10(4)), 'a published photo of an invitation-only event never reaches an uninvited guest');
+  ok(!m.includes(P10(5)), 'a different face stays below the threshold floor even when the caller asks for 0.0');
+  const solo = await got10(true);
+  ok(solo.length === 1 && solo[0] === P10(1), 'solo-only drops the group photo');
+});
+await as(D3, true, async () => { ok((await got10()).length === 0, 'a guest with no consent matches nothing'); });
+await as(DM, true, async () => { ok((await got10()).length === 0, 'a consenting guest with no enrollment matches nothing'); });
+// expiry
+await sup(`update photo_faces set expires_at = now() - interval '1 minute' where photo_id = $1`, [P10(1)]);
+await as(DA, true, async () => { ok(!(await got10()).includes(P10(1)), 'an expired face vector no longer matches'); });
+await sup(`update photo_faces set expires_at = now() + interval '1 day' where photo_id = $1`, [P10(1)]);
+await sup(`update guest_face_enrollments set expires_at = now() - interval '1 minute' where guest_id = $1`, [G1]);
+await as(DA, true, async () => {
+  ok((await got10()).length === 0, 'an expired enrollment matches nothing');
+  ok((await status()).enrolled === false, 'status no longer calls an expired enrollment enrolled');
+});
+await sup(`update guest_face_enrollments set expires_at = now() + interval '1 day' where guest_id = $1`, [G1]);
+await sup(`update biometric_consents set expires_at = now() - interval '1 minute' where guest_id = $1`, [G1]);
+await as(DA, true, async () => { ok((await got10()).length === 0, 'a lapsed consent matches nothing'); });
+{
+  const n = await sup(`select purge_expired_biometrics() r`);
+  ok(Number(n[0].r.enrollments_deleted) >= 1 && await enrolled(G1) === 0, 'the purge job removes an enrollment whose consent lapsed');
+}
+// a lapsed (never withdrawn) consent does not block a fresh opt-in
+await as(DA, true, async () => {
+  await db.query(consentSql, [P, G1, POL, null, null]);
+  ok((await status()).consented === true, 'a guest can opt in again after a lapsed consent');
+});
+await enrol(G1);
+await as(DA, true, async () => { ok((await got10()).length === 2, 're-enrolled guest matches again'); });
+
+// vectors of different models are never compared (simulated by relaxing the one-value check, as a future model migration would)
+await sup(`alter table photo_faces drop constraint photo_faces_model_check`);
+await sup(`update photo_faces set model = 'future-model' where photo_id = $1`, [P10(1)]);
+await as(DA, true, async () => { ok(!(await got10()).includes(P10(1)), 'a face vector of another model never matches an enrollment'); });
+await sup(`update photo_faces set model = 'sface-2021dec' where photo_id = $1`, [P10(1)]);
+await sup(`alter table photo_faces add constraint photo_faces_model_check check (model = 'sface-2021dec')`);
+await as(DA, true, async () => { ok((await got10()).includes(P10(1)), 'and matches again once the models agree'); });
+
+// guests and clients have no way into the biometric tables
+for (const [who, uid, anon] of [['a guest', DA, true], ['owner', OWNER, false], ['client_admin', CLIENT, false], ['TV display', DISPLAY_DEV, true]]) {
+  await as(uid, anon, async () => {
+    ok(await fails(`select count(*) n from photo_faces`) && await fails(`select count(*) n from guest_face_enrollments`), `${who} has no privilege on the biometric tables`);
+    ok(await fails(`insert into guest_face_enrollments (guest_id, project_id, consent_id, embedding) values ($1, $2, $3, $4)`, [G1, P, U10(99), emb(0)]), `${who} cannot write an enrollment`);
+  });
+}
+{
+  const g = (await db.query(`select
+    has_table_privilege('anon', 'public.photo_faces', 'select,insert,update,delete') a1,
+    has_table_privilege('authenticated', 'public.photo_faces', 'select,insert,update,delete') a2,
+    has_table_privilege('anon', 'public.guest_face_enrollments', 'select,insert,update,delete') b1,
+    has_table_privilege('authenticated', 'public.guest_face_enrollments', 'select,insert,update,delete') b2`)).rows[0];
+  ok(!g.a1 && !g.a2 && !g.b1 && !g.b2, 'anon and authenticated hold no privilege on photo_faces or guest_face_enrollments');
+}
+
+// withdrawal is instant and complete
+await as(DA, true, async () => {
+  const w = (await db.query(`select withdraw_biometric_consent() r`)).rows[0].r;
+  ok(Number(w.enrollments_deleted) === 1, 'withdrawal reports the deleted enrollment');
+  ok((await got10()).length === 0, 'after withdrawal nothing matches');
+  const s3 = await status();
+  ok(s3.consented === false && s3.enrolled === false, 'status after withdrawal: no consent, not enrolled');
+  ok(await failsWith('42501', `select * from vault_enrollment_ticket()`), 'no ticket after withdrawal');
+});
+ok(await enrolled(G1) === 0, 'the enrollment vector is gone from the table');
+ok(await count(`select count(*) n from audit_log where table_name = 'biometric_consents' and row_id = $1 and action = 'withdraw'`, [G1]) >= 1, 'withdrawal is written to the audit log');
+await as(DA, true, async () => { await db.query(consentSql, [P, G1, POL, null, null]); });
+await enrol(G1);
+
+// staff: data requests and withdrawal on a guest's behalf
+for (const [who, uid, anon] of [
+  ['client_admin', CLIENT, false], ['family', FAMILY, false], ['viewer', VIEWER, false],
+  ['an enrolled guest', DA, true], ['walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true],
+  ['anonymous "owner"', ROGUE, true], ['stranger', STRANGER, true], ['owner of another organisation', OUTSIDER, false],
+]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('42501', `select * from hq_biometric_requests($1)`, [P]), `${who} cannot list data requests`);
+    ok(await failsWith('42501', `select staff_withdraw_biometric_consent($1, 'asked by email')`, [G1]), `${who} cannot withdraw a guest's consent`);
+  });
+}
+ok(await enrolled(G1) === 1, "every refused staff withdrawal left the guest's enrollment alone");
+await as(OWNER, false, async () => {
+  const rows = (await db.query(`select * from hq_biometric_requests($1)`, [P])).rows;
+  const r1 = rows.find((r) => r.guest_id === G1), rm = rows.find((r) => r.guest_id === GM);
+  ok(r1 && r1.enrolled === true && r1.withdrawn_at === null && r1.is_minor === false, 'staff see an enrolled adult');
+  ok(rm && rm.is_minor === true && rm.guardian_name === 'Ravi Kumar' && rm.guardian_relation === 'father', "staff see a minor's guardian");
+  ok(!rows.some((r) => r.guest_id === G3), 'a guest who never consented is not in the list');
+  ok(Object.keys(rows[0]).sort().join() === 'consented_at,enrolled,expires_at,full_name,guardian_name,guardian_relation,guest_id,is_minor,walk_in,withdrawn_at', 'the list carries no vectors and no contact details');
+  ok(await failsWith('22023', `select staff_withdraw_biometric_consent($1, ' ')`, [G1]), 'staff must give a reason');
+  ok(await failsWith('22023', `select staff_withdraw_biometric_consent($1, $2)`, [G1, 'x'.repeat(281)]), 'the reason is capped at 280 characters');
+  ok(await failsWith('42501', `select staff_withdraw_biometric_consent($1, 'x y z')`, [U10(98)]), 'an unknown guest is refused like a foreign one');
+  await db.query(`select staff_withdraw_biometric_consent($1, 'asked over WhatsApp')`, [G1]);
+});
+ok(await enrolled(G1) === 0, 'staff withdrawal deletes the enrollment at once');
+ok(await count(`select count(*) n from audit_log where action = 'staff_withdraw' and row_id = $1 and new_data ->> 'reason' = 'asked over WhatsApp'`, [G1]) === 1, 'the typed reason is in the audit log');
+await as(DA, true, async () => { ok((await got10()).length === 0 && (await status()).consented === false, 'the guest sees the withdrawal straight away'); });
+await as(OWNER, false, async () => {
+  const r1 = (await db.query(`select * from hq_biometric_requests($1)`, [P])).rows.find((r) => r.guest_id === G1);
+  ok(r1 && r1.withdrawn_at !== null && r1.enrolled === false, 'the list shows the withdrawal');
+});
+// an expired-but-unpurged enrollment is not reported as enrolled to staff either
+await enrol(GM);
+await sup(`update guest_face_enrollments set expires_at = now() - interval '1 minute' where guest_id = $1`, [GM]);
+await as(OWNER, false, async () => {
+  ok((await db.query(`select * from hq_biometric_requests($1)`, [P])).rows.find((r) => r.guest_id === GM).enrolled === false, 'staff do not see an expired enrollment as enrolled');
+});
+
+// the window: a project whose photo-finding window has closed accepts no new consent
+const PX = U10(40), EX = U10(41), GX = U10(42), DX = U10(43);
+await sup(`insert into projects (id, org_id, name, slug, starts_on, ends_on) values ($1, $2, 'Closed window', 'closed-window-10', current_date - 62, current_date - 60)`, [PX, ORG]);
+await sup(`insert into events (id, project_id, name, slug, starts_at, ends_at) values ($1, $2, 'Old event', 'old-event', now() - interval '62 days', now() - interval '61 days')`, [EX, PX]);
+await sup(`insert into guests (id, project_id, full_name) values ($1, $2, 'Late Guest')`, [GX, PX]);
+await db.query(`insert into auth.users (id, is_anonymous) values ($1, true)`, [DX]);
+await sup(`insert into guest_sessions (auth_user_id, guest_id, project_id) values ($1, $2, $3)`, [DX, GX, PX]);
+await as(DX, true, async () => {
+  ok((await status()).window_open === false, 'status reports a closed window');
+  ok(await failsWith('P0001', consentSql, [PX, GX, POL, null, null]), 'no new consent once project end + 30 days has passed');
+});
+
+// --- retention (034) ------------------------------------------------------------------------------------------
+const PR = U10(50), ER = U10(51), GR = U10(52), PN = U10(53);
+await sup(`insert into projects (id, org_id, name, slug, starts_on, ends_on) values ($1, $2, 'Old wedding', 'old-wedding-10', current_date - 402, current_date - 400), ($3, $2, 'No dates', 'no-dates-10', null, null)`, [PR, ORG, PN]);
+await sup(`insert into events (id, project_id, name, slug, starts_at, ends_at) values ($1, $2, 'Old wedding day', 'old-day', now() - interval '401 days', now() - interval '400 days')`, [ER, PR]);
+await sup(`insert into guests (id, project_id, full_name) values ($1, $2, 'Old Guest')`, [GR, PR]);
+const RP = (i) => `5c000000-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`;
+const mkOld = async (i, review) => {
+  const [g, t] = proPaths(RP(i), ER, PR);
+  await sup(`insert into photos (id, project_id, event_id, sha256_hash, storage_path_graded, storage_path_thumb) values ($1, $2, $3, $4, $5, $6)`, [RP(i), PR, ER, String(i).repeat(64), g, t]);
+  if (review !== 'pending') await sup(`update photos set review_status = $2 where id = $1`, [RP(i), review]);
+  await sup(`insert into photo_faces (photo_id, project_id, event_id, bbox, embedding, expires_at) values ($1, $2, $3, '{0,0,1,1}', $4, now() + interval '1 day')`, [RP(i), PR, ER, emb(0.1)]);
+};
+await mkOld(1, 'published'); await mkOld(2, 'pending'); await mkOld(3, 'hidden');
+const oldCap = `${PR}/${ER}/guest/${GR}/${U10(60)}.webp`;
+await sup(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1, $2, $3, $4, $5, 1000)`, [U10(60), PR, ER, GR, oldCap]);
+const due = async () => (await sup(`select * from retention_due(1000)`)).filter((r) => r.project_id === PR);
+const setSwitch = (v) => sup(`update app_config set value = $1 where key = 'retention_purge_enabled'`, [v]);
+ok((await sup(`select value from app_config where key = 'retention_purge_enabled'`))[0].value === 'false', 'the purge ships switched off');
+ok((await due()).length === 0, 'with the switch off nothing is due');
+ok(await failsSup('P0001', `select retention_mark_purged('guest_capture', array[$1]::uuid[])`, [U10(60)]), 'with the switch off nothing can be purged');
+await setSwitch('true');
+{
+  const d = await due();
+  const kinds = Object.fromEntries(d.map((r) => [r.id, r.kind]));
+  ok(d.length === 4, 'a wedding 400 days ago has four things due');
+  ok(kinds[RP(1)] === 'pro_published' && kinds[RP(2)] === 'pro_unpublished' && kinds[RP(3)] === 'pro_unpublished' && kinds[U10(60)] === 'guest_capture', 'each is filed under its own rule');
+  const row = d.find((r) => r.id === RP(1));
+  ok(row.bucket === 'event-media' && row.paths.join() === proPaths(RP(1), ER, PR).join(), 'a pro photo lists exactly its two objects');
+  ok(d.find((r) => r.id === U10(60)).paths.join() === oldCap, 'a guest capture lists its object');
+}
+{
+  const all = await sup(`select * from retention_due(1000)`);
+  ok(!all.some((r) => r.project_id === P || r.project_id === PX || r.project_id === PN), 'recent weddings and projects with no dates are never due');
+  ok((await sup(`select * from retention_due(2)`)).length <= 2, 'the limit is honoured');
+}
+{
+  const t = (await sup(`select private.retention_cutoff($1, 'pro_unpublished') a, private.retention_cutoff($1, 'pro_published') b, private.retention_cutoff($1, 'guest_capture') c,
+                              private.retention_anchor($1) z`, [PR]))[0];
+  const day = 86400000, z = new Date(t.z).getTime();
+  ok(new Date(t.a).getTime() - z === 90 * day && new Date(t.b).getTime() - z === 365 * day && new Date(t.c).getTime() - z === 180 * day, 'the cut-offs are anchor + 90, 365 and 180 days');
+  ok((await sup(`select private.retention_anchor($1) a`, [PN]))[0].a === null, 'a project with no dates has no anchor');
+}
+// refusals
+ok(await failsSup('22023', `select retention_mark_purged('mystery', array[$1]::uuid[])`, [RP(1)]), 'an unknown kind is refused');
+ok(await failsSup('22023', `select retention_mark_purged('pro_published', array[]::uuid[])`), 'an empty list is refused');
+ok(await failsSup('22023', `select retention_mark_purged('pro_published', array(select gen_random_uuid() from generate_series(1, 1001)))`), 'more than 1000 ids is refused');
+ok((await sup(`select retention_mark_purged('pro_unpublished', array[$1]::uuid[]) n`, [RP(1)]))[0].n === 0, 'the wrong kind deletes nothing (a published photo is not an unpublished one)');
+ok((await sup(`select retention_mark_purged('pro_published', array[$1]::uuid[]) n`, [P10(1)]))[0].n === 0, 'a photo that is not due is not deleted, whatever the caller says');
+ok(await count(`select count(*) n from photos where id in ($1, $2)`, [RP(1), P10(1)]) === 2, 'both photos are still there');
+// purge
+ok((await sup(`select retention_mark_purged('pro_published', array[$1]::uuid[]) n`, [RP(1)]))[0].n === 1, 'a due published photo is deleted');
+ok(await count(`select count(*) n from photo_faces where photo_id = $1`, [RP(1)]) === 0, 'its face vectors go with it');
+ok((await sup(`select retention_mark_purged('pro_unpublished', array[$1, $2]::uuid[]) n`, [RP(2), RP(3)]))[0].n === 2, 'due waiting and hidden photos are deleted');
+ok((await sup(`select retention_mark_purged('guest_capture', array[$1]::uuid[]) n`, [U10(60)]))[0].n === 1, 'a due guest capture is deleted');
+ok((await due()).length === 0, 'nothing is left due');
+ok(await count(`select count(*) n from audit_log where table_name = 'retention' and action = 'purge'`) >= 4, 'every purge is written to the audit log');
+// game proofs: the main project's dates are moved into the past for a moment, then restored
+{
+  const keep = (await sup(`select starts_on, ends_on from projects where id = $1`, [P]))[0];
+  const proofs = await count(`select count(*) n from game_responses where project_id = $1 and proof_path is not null`, [P]);
+  const others = await count(`select count(*) n from game_responses where project_id = $1 and proof_path is null`, [P]);
+  ok(proofs > 0, 'the fixture holds game proofs to purge');
+  ok((await sup(`select * from retention_due(1000)`)).every((r) => r.kind !== 'game_proof' || r.project_id !== P), 'a current wedding has no proof due');
+  await sup(`update projects set starts_on = current_date - 202, ends_on = current_date - 200 where id = $1`, [P]);
+  const dueProofs = (await sup(`select * from retention_due(1000)`)).filter((r) => r.kind === 'game_proof' && r.project_id === P);
+  ok(dueProofs.length === proofs && dueProofs.every((r) => r.paths.length === 1), '200 days on, every proof is due and lists one object');
+  ok((await sup(`select * from retention_due(1000)`)).filter((r) => r.project_id === P && r.kind === 'pro_published').length === 0,
+    '200 days on, published pro photos are not yet due (365 days)');
+  const n = (await sup(`select retention_mark_purged('game_proof', $1::uuid[]) n`, [dueProofs.map((r) => r.id)]))[0].n;
+  ok(n === proofs, 'due proofs are deleted');
+  ok(await count(`select count(*) n from game_responses where project_id = $1 and proof_path is null`, [P]) === others, 'answers without a proof are never touched');
+  await sup(`update projects set starts_on = $2, ends_on = $3 where id = $1`, [P, keep.starts_on, keep.ends_on]);
+}
+await setSwitch('false');
+ok((await sup(`select * from retention_due(1000)`)).length === 0, 'switching it off again stops everything');
+
+// the schedule, for HQ
+await as(OWNER, false, async () => {
+  const s = (await db.query(`select * from project_retention($1)`, [PR])).rows[0];
+  ok(s.anchor && s.purge_enabled === false && s.pro_published_photos === 0 && s.guest_captures === 0, 'owner reads the schedule and live counts');
+  ok(new Date(s.pro_published_purge_at).getTime() - new Date(s.anchor).getTime() === 365 * 86400000, 'the schedule shows the 365-day date');
+  ok((await db.query(`select anchor from project_retention($1)`, [PN])).rows[0].anchor === null, 'a project with no dates has no anchor, so no dates');
+});
+for (const [who, uid] of [['client_admin', CLIENT], ['family', FAMILY], ['viewer', VIEWER]]) {
+  await as(uid, false, async () => {
+    const s = (await db.query(`select * from project_retention($1)`, [P])).rows[0];
+    ok(s && s.anchor !== null && Object.keys(s).join() === 'anchor,purge_enabled,pro_published_purge_at,pro_unpublished_purge_at,guest_purge_at,biometric_window_closes,pro_published_photos,pro_unpublished_photos,guest_captures,game_proofs', `${who} reads the schedule, counts only`);
+    ok(await failsWith('42501', `select * from project_retention($1)`, [PR]), `${who} cannot read another project's schedule`);
+    ok(await fails(`select * from retention_due(10)`) && await fails(`select retention_mark_purged('guest_capture', array[gen_random_uuid()])`), `${who} cannot run the purge`);
+  });
+}
+for (const [who, uid, anon] of [['a guest', DA, true], ['walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true], ['owner of another organisation', OUTSIDER, false]]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('42501', `select * from project_retention($1)`, [P]), `${who} cannot read the retention schedule`);
+    ok(await fails(`select * from retention_due(10)`) && await fails(`select retention_mark_purged('guest_capture', array[gen_random_uuid()])`), `${who} cannot run the purge`);
+  });
+}
+await as(OWNER, false, async () => {
+  ok(await fails(`select * from retention_due(10)`) && await fails(`select retention_mark_purged('guest_capture', array[gen_random_uuid()])`), 'even the owner cannot call the purge functions (service role only)');
+  ok(await failsWith('22023', `update photos set embedded_at = now() where id = $1`, [P10(1)]), 'HQ cannot touch the worker-only embedded_at marker');
+});
+ok((await sup(`update photos set embedded_at = now() where id = $1 returning embedded_at`, [P10(1)]))[0].embedded_at !== null, 'the worker (service role) can stamp embedded_at');
+
+// hygiene
+{
+  const pub = ['my_vault_status()', 'vault_enrollment_ticket()', 'hq_biometric_requests(uuid)', 'staff_withdraw_biometric_consent(uuid, text)', 'project_retention(uuid)', 'retention_due(int)', 'retention_mark_purged(text, uuid[])'];
+  const priv = ['retention_anchor(uuid)', 'retention_cutoff(uuid, text)', 'retention_purge_enabled()', 'biometric_consent_guard()'];
+  const pr = (await db.query(`select
+    ${pub.map((f, i) => `has_function_privilege('anon', 'public.${f}', 'execute') a${i}`).join(', ')},
+    ${priv.map((f, i) => `has_function_privilege('anon', 'private.${f}', 'execute') p${i}, has_function_privilege('authenticated', 'private.${f}', 'execute') q${i}`).join(', ')},
+    has_function_privilege('authenticated', 'public.retention_due(int)', 'execute') r1,
+    has_function_privilege('authenticated', 'public.retention_mark_purged(text, uuid[])', 'execute') r2,
+    has_function_privilege('service_role', 'public.retention_due(int)', 'execute') s1,
+    has_function_privilege('service_role', 'public.retention_mark_purged(text, uuid[])', 'execute') s2,
+    has_function_privilege('authenticated', 'public.my_vault_status()', 'execute') g1,
+    has_function_privilege('authenticated', 'public.hq_biometric_requests(uuid)', 'execute') g2`)).rows[0];
+  ok(Object.entries(pr).filter(([k]) => /^[apq]\d+$/.test(k)).every(([, v]) => v === false), 'anon can run none of the Phase 10 functions; clients can run no private helper');
+  ok(!pr.r1 && !pr.r2 && pr.s1 && pr.s2, 'the purge functions are for the service role only');
+  ok(pr.g1 && pr.g2, 'the guest and staff RPCs are granted to authenticated (they check the caller themselves)');
+  const loose = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'private') and p.prosecdef
+      and p.proname in ('my_vault_status', 'vault_enrollment_ticket', 'hq_biometric_requests', 'staff_withdraw_biometric_consent', 'project_retention',
+                        'retention_due', 'retention_mark_purged', 'retention_anchor', 'retention_cutoff', 'retention_purge_enabled', 'biometric_consent_guard')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(loose.length === 0, 'every Phase 10 definer function pins search_path to empty');
+}
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

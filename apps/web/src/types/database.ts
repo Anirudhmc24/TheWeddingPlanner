@@ -1131,6 +1131,7 @@ export type Database = {
           embedding: string
           expires_at: string
           guest_id: string
+          model: string
           project_id: string
         }
         ComputedFields: never
@@ -1140,6 +1141,7 @@ export type Database = {
           embedding: string
           expires_at: string
           guest_id: string
+          model?: string
           project_id: string
         }
         Update: {
@@ -1148,6 +1150,7 @@ export type Database = {
           embedding?: string
           expires_at?: string
           guest_id?: string
+          model?: string
           project_id?: string
         }
         Relationships: [
@@ -1826,6 +1829,7 @@ export type Database = {
           event_id: string
           expires_at: string
           id: string
+          model: string
           photo_id: string
           project_id: string
         }
@@ -1838,6 +1842,7 @@ export type Database = {
           event_id: string
           expires_at: string
           id?: string
+          model?: string
           photo_id: string
           project_id: string
         }
@@ -1849,6 +1854,7 @@ export type Database = {
           event_id?: string
           expires_at?: string
           id?: string
+          model?: string
           photo_id?: string
           project_id?: string
         }
@@ -1867,6 +1873,7 @@ export type Database = {
           blink_score: number | null
           credential_id: string | null
           cull_status: Database["public"]["Enums"]["cull_status"]
+          embedded_at: string | null
           event_id: string
           face_count: number
           height: number | null
@@ -1890,6 +1897,7 @@ export type Database = {
           blink_score?: number | null
           credential_id?: string | null
           cull_status?: Database["public"]["Enums"]["cull_status"]
+          embedded_at?: string | null
           event_id: string
           face_count?: number
           height?: number | null
@@ -1912,6 +1920,7 @@ export type Database = {
           blink_score?: number | null
           credential_id?: string | null
           cull_status?: Database["public"]["Enums"]["cull_status"]
+          embedded_at?: string | null
           event_id?: string
           face_count?: number
           height?: number | null
@@ -3483,6 +3492,21 @@ export type Database = {
         }[]
       }
       get_default_project: { Args: Record<PropertyKey, never>; Returns: string }
+      hq_biometric_requests: {
+        Args: { p_project: string }
+        Returns: {
+          consented_at: string
+          enrolled: boolean
+          expires_at: string
+          full_name: string
+          guardian_name: string
+          guardian_relation: string
+          guest_id: string
+          is_minor: boolean
+          walk_in: boolean
+          withdrawn_at: string
+        }[]
+      }
       issue_display_key: {
         Args: { p_label: string; p_project_id: string }
         Returns: string
@@ -3549,8 +3573,36 @@ export type Database = {
           plus_ones_allowed: number
         }[]
       }
+      my_vault_status: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          consent_expires_at: string
+          consent_policy_version: string
+          consented: boolean
+          current_policy_version: string
+          enrolled: boolean
+          is_minor: boolean
+          walk_in: boolean
+          window_open: boolean
+        }[]
+      }
       open_all_game_questions: { Args: { p_game: string }; Returns: number }
       open_game_question: { Args: { p_question: string }; Returns: undefined }
+      project_retention: {
+        Args: { p_project: string }
+        Returns: {
+          anchor: string
+          biometric_window_closes: string
+          game_proofs: number
+          guest_captures: number
+          guest_purge_at: string
+          pro_published_photos: number
+          pro_published_purge_at: string
+          pro_unpublished_photos: number
+          pro_unpublished_purge_at: string
+          purge_enabled: boolean
+        }[]
+      }
       purge_expired_biometrics: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -3566,6 +3618,20 @@ export type Database = {
       reject_intake: {
         Args: { p_intake: string; p_reason?: string }
         Returns: undefined
+      }
+      retention_due: {
+        Args: { p_limit?: number }
+        Returns: {
+          bucket: string
+          id: string
+          kind: string
+          paths: string[]
+          project_id: string
+        }[]
+      }
+      retention_mark_purged: {
+        Args: { p_ids: string[]; p_kind: string }
+        Returns: number
       }
       save_push_subscription: {
         Args: { p_auth: string; p_endpoint: string; p_p256dh: string }
@@ -3608,6 +3674,19 @@ export type Database = {
           side: string
           total_points: number
           winner_rule: string
+        }[]
+      }
+      staff_withdraw_biometric_consent: {
+        Args: { p_guest: string; p_reason: string }
+        Returns: Json
+      }
+      vault_enrollment_ticket: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          consent_id: string
+          expires_at: string
+          guest_id: string
+          project_id: string
         }[]
       }
       withdraw_biometric_consent: {
