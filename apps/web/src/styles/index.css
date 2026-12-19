@@ -59,7 +59,8 @@
   --wh-muted: #7a6656;
   --wh-line: #ead9c3;
   --wh-accent: #c97a1d;
-  --wh-accent-fg: #fffaf3;
+  /* Dark ink on marigold: 5.17:1 (WCAG AA needs 4.5:1). Ivory on this marigold was 3.22:1. */
+  --wh-accent-fg: #2a1604;
   --wh-ok: #4d7c3a;
   --wh-warn: #c97a1d;
   --wh-danger: #a3323f;
