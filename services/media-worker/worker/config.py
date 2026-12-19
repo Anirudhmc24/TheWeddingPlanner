@@ -15,7 +15,7 @@ class ConfigError(ValueError):
 @dataclass(frozen=True, slots=True)
 class Settings:
     supabase_url: str
-    supabase_service_role_key: str
+    supabase_service_role_key: str   # holds the secret key (sb_secret_...) or the legacy service-role key
     pasv_address: str
     ftp_port: int = 2121
     pasv_min_port: int = 30000
@@ -72,13 +72,23 @@ def _path(env: Mapping[str, str], key: str) -> Path | None:
     return Path(raw) if raw else None
 
 
+def _secret_key(env: Mapping[str, str]) -> str:
+    """The worker's own named Supabase secret key (`sb_secret_...`); the legacy service-role key is the fallback."""
+    return env.get("SUPABASE_SECRET_KEY") or env.get("SUPABASE_SERVICE_ROLE_KEY") or ""
+
+
+def _missing_supabase(env: Mapping[str, str]) -> list[str]:
+    missing = [] if env.get("SUPABASE_URL") else ["SUPABASE_URL"]
+    return missing + ([] if _secret_key(env) else ["SUPABASE_SECRET_KEY (or legacy SUPABASE_SERVICE_ROLE_KEY)"])
+
+
 def load_supabase_credentials(env: Mapping[str, str] | None = None) -> tuple[str, str]:
-    """URL and service-role key only, for the CLI (it needs no FTP or TLS settings)."""
+    """URL and secret key only, for the CLI (it needs no FTP or TLS settings)."""
     env = os.environ if env is None else env
-    missing = [k for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY") if not env.get(k)]
+    missing = _missing_supabase(env)
     if missing:
         raise ConfigError(f"missing required env: {', '.join(missing)}")
-    return env["SUPABASE_URL"].rstrip("/"), env["SUPABASE_SERVICE_ROLE_KEY"]
+    return env["SUPABASE_URL"].rstrip("/"), _secret_key(env)
 
 
 def load_model_paths(env: Mapping[str, str] | None = None) -> tuple[Path | None, Path | None]:
@@ -99,13 +109,13 @@ def _float(env: Mapping[str, str], key: str, default: float) -> float:
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if env is None else env
-    missing = [k for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "PASV_ADDRESS") if not env.get(k)]
+    missing = _missing_supabase(env) + ([] if env.get("PASV_ADDRESS") else ["PASV_ADDRESS"])
     if missing:
         raise ConfigError(f"missing required env: {', '.join(missing)}")
 
     settings = Settings(
         supabase_url=env["SUPABASE_URL"].rstrip("/"),
-        supabase_service_role_key=env["SUPABASE_SERVICE_ROLE_KEY"],
+        supabase_service_role_key=_secret_key(env),
         pasv_address=env["PASV_ADDRESS"],
         ftp_port=_int(env, "FTP_PORT", 2121),
         pasv_min_port=_int(env, "PASV_MIN_PORT", 30000),

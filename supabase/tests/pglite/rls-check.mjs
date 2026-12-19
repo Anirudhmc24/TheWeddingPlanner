@@ -3250,5 +3250,21 @@ ok(pledgesBefore === 0, 'no gift pledge existed before Phase 11 fixtures');
   ok(await count(`select count(*) n from pg_class c where c.relname = 'v_gift_reconciliation'`) === 0, 'no gift view exists that could bypass the editor-only reads');
 }
 
+// Phase 12 (038): initplan-wrapped auth.uid() in two policies, and the indexes the hot queries rely on
+{
+  const defs = (await db.query(`select polname, pg_get_expr(polqual, polrelid) q, pg_get_expr(polwithcheck, polrelid) c
+    from pg_policy where polrelid in ('public.profiles'::regclass, 'public.push_subscriptions'::regclass)
+      and polname in ('profiles_own', 'guest_read')`)).rows;
+  ok(defs.length === 2 && defs.every((d) => /SELECT auth\.uid\(\)/i.test(d.q)), '038: profiles_own and guest_read evaluate auth.uid() once per statement (initplan)');
+  ok(defs.find((d) => d.polname === 'profiles_own')?.q.includes('is_hq_session') === true
+    && defs.find((d) => d.polname === 'guest_read')?.q.includes('current_guest_id') === true, '038: both policies keep their original tier checks');
+  await db.exec('set enable_seqscan = off');
+  const usesIndex = async (sql, name) => (await db.query(`explain ${sql}`)).rows.some((r) => String(r['QUERY PLAN']).includes(name));
+  ok(await usesIndex(`select * from public.guest_wishes where project_id = '${P}' order by created_at desc`, 'guest_wishes_project_idx'), '038: guest_wishes by project uses its index');
+  ok(await usesIndex(`select * from public.guest_wishes where guest_id = '${P}' order by created_at desc`, 'guest_wishes_guest_idx'), '038: guest_wishes by guest uses its index');
+  ok(await usesIndex(`select * from public.gift_pledges where guest_id = '${P}'`, 'gift_pledges_guest_idx'), '038: gift_pledges by guest uses its index');
+  await db.exec('reset enable_seqscan');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

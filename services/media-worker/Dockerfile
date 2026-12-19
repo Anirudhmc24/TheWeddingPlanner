@@ -14,11 +14,15 @@ COPY pyproject.toml ./
 COPY worker ./worker
 RUN pip install .
 
-# No model is downloaded at runtime. Mount the MediaPipe face_landmarker.task read-only and set FACE_MODEL_PATH.
+# No model is downloaded at runtime. Mount the model files (face_landmarker.task, YuNet and SFace ONNX) read-only at /models.
 RUN mkdir -p /data/ingest /data/quarantine && chown -R worker:worker /data
 USER worker
 
-# Control port and passive data range. The private embed API (8080) arrives in Phase 10.
-EXPOSE 2121 30000-30020
+# FTPS control port, the passive data range, and the private embed API (8080: only the reverse proxy reaches it).
+EXPOSE 2121 30000-30020 8080
+
+# GET /healthz is unauthenticated and returns only {"ok":true}. It exists only while EMBED_API_TOKEN is set.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).status == 200 else 1)"
 
 CMD ["python", "-m", "worker.main"]

@@ -7,6 +7,7 @@
 // enrollment upsert, which the enrollment_defaults trigger re-checks against the consent. Secrets: EMBED_API_URL,
 // EMBED_API_TOKEN. The selfie, the vector, the token and the ticket are never logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { publishableKey, secretKey } from '../_shared/keys.ts';
 import { json, preflight } from '../_shared/http.ts';
 import {
   checkSelfie,
@@ -41,7 +42,7 @@ async function handle(req: Request): Promise<Response> {
   if (declaredLength(req.headers.get('Content-Length')) === null) return fail('too_large');   // refused before reading a byte
 
   const url = Deno.env.get('SUPABASE_URL') ?? '';
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+  const caller = createClient(url, publishableKey(Deno.env.get.bind(Deno.env)), {
     global: { headers: { Authorization: authHeader } },
   });
   const { data: userData, error: userError } = await caller.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
@@ -87,7 +88,7 @@ async function handle(req: Request): Promise<Response> {
   const vector = validVector(embedBody);
   if (!vector) return fail('failed');
 
-  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+  const admin = createClient(url, secretKey(Deno.env.get.bind(Deno.env)), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: saved, error: saveError } = await admin

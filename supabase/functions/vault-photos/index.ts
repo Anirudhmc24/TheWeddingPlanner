@@ -6,6 +6,7 @@
 // state and event visibility are decided by the database. The service role is used only to sign the exact paths that
 // call returned. Similarity scores are not passed on. Signed links are never logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { publishableKey, secretKey } from '../_shared/keys.ts';
 import { json, preflight } from '../_shared/http.ts';
 import { buildLinks, MAX_PHOTOS, parseMatches, parseSoloOnly, SIGN_SECONDS } from './logic.ts';
 
@@ -34,7 +35,7 @@ async function handle(req: Request): Promise<Response> {
   if (solo === null) return json({ error: 'bad_request' }, 400);
 
   const url = Deno.env.get('SUPABASE_URL') ?? '';
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+  const caller = createClient(url, publishableKey(Deno.env.get.bind(Deno.env)), {
     global: { headers: { Authorization: authHeader } },
   });
   const { data: userData, error: userError } = await caller.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
@@ -45,7 +46,7 @@ async function handle(req: Request): Promise<Response> {
   const rows = parseMatches(data);
   if (rows.length === 0) return json([]);
 
-  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+  const admin = createClient(url, secretKey(Deno.env.get.bind(Deno.env)), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const paths = rows.flatMap((r) => [r.storage_path_thumb, r.storage_path_graded]);

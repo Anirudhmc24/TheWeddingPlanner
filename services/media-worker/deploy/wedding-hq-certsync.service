@@ -1,0 +1,9 @@
+[Unit]
+Description=Sync Caddy's Let's Encrypt certificate into the media worker
+After=docker.service
+
+[Service]
+Type=oneshot
+# Edit the two paths for your checkout; the hostname is read from the same .env the worker uses.
+EnvironmentFile=/opt/wedding-hq/services/media-worker/.env
+ExecStart=/opt/wedding-hq/services/media-worker/deploy/sync-certs.sh

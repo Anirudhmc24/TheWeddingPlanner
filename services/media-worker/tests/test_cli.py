@@ -84,4 +84,5 @@ def test_main_reports_errors_without_a_traceback(capsys):
 def test_main_without_supabase_settings_exits_2(monkeypatch, capsys):
     monkeypatch.delenv("SUPABASE_URL", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
     assert cli.main(["list-credentials"]) == 2

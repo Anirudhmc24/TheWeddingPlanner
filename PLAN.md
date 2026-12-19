@@ -150,11 +150,15 @@ Why: a guest session needs a personal invite link, so someone not on the list co
 - **Bugs found by the gate:** `gift_progress` first let a TV display or stranger through, because `NOT (NULL)` skipped the refusal (now `coalesce`); the anonymiser first left names in the audit rows of pledges that were later deleted (now scrubbed by project and cutoff).
 - **Still pending:** a real UPI payment from a real app ⏳ · the manual phone check of the blessing flow on production ⏳ · pgTAP `011`–`020` ⏳ · notice is English only ⏳ · client roles can still edit the text of a guest's wish (see ARCHITECTURE §12)
 
-## Phase 12: Hardening and launch
-- [ ] `/security-review`; Supabase advisors (security + performance lints) clean; index review (EXPLAIN on RLS-heavy queries)
-- [ ] Playwright e2e: owner flow, client_admin margin check, guest invite → RSVP → camera → vault
-- [ ] PNG icons, offline shell, Lighthouse PWA pass; production rate limits; pg_cron verified; backup/PITR on
-- [ ] Deploy: Vercel (apps/web), `supabase db push` + functions deploy + secrets, worker on VPS/Fly
+## Phase 12: Hardening and launch (in progress: part 1 committed, migration 038 applied; functions, keys and worker not deployed)
+- [x] Advisors read (2026-12-19): security has no errors. Accepted by design: 4 RLS-no-policy tables (`app_config`, `guest_face_enrollments`, `guest_invites`, `photo_faces`: deny-all), 36 `authenticated`-callable definer RPCs (each checks its caller), anonymous sign-ins (guests and TV), `rls_auto_enable` (Supabase's event trigger). Open owner item: leaked-password protection (dashboard, Pro only; HQ signs in with an email code). Performance: 2 `auth_rls_initplan` warnings fixed and 3 hot-path indexes added in `038_hardening_perf.sql` (applied to production 2026-12-19); 48 multiple-permissive and ~95 unindexed-FK notes accepted (empty tables, audience-per-policy by design).
+- [x] `rls-privacy-audit` over this phase's changes: PASS (no new tables; no applied migration edited; no secret in `apps/web`)
+- [ ] `/security-review` of the whole branch (not yet run)
+- [~] Playwright e2e (`npm run e2e -w @wedding-hq/web`, `apps/web/e2e`): harness blocks every non-local request and fails on any `*.supabase.co` hit; 13 specs pass (PWA manifest/icons/offline shell, HQ sign-in guard, guest invite error paths at 360 px). **Owner, client_admin margin and guest-to-vault journeys are `test.fixme`** until signed-in mocked fixtures exist.
+- [x] PNG icons 192/512/maskable + apple-touch (`scripts/gen-icons.py`), `robots.txt` + `noindex`; Lighthouse 12 (no PWA category) on the production build: Performance 97, Accessibility 100, Best Practices 100, SEO below 100 is intentional (`noindex` + `robots.txt` on a private app)
+- [ ] Production rate limits, `pg_cron` verified, backups (owner dashboard checks; Pro daily backups recommended before May 2027, PITR optional and **not** a gate)
+- [x] Deploy artifacts written, **not run (no Docker here)**: `services/media-worker/deploy/` (compose with `expose:` 8080, Caddyfile, cert-sync, systemd timer, `RUNBOOK.md`); worker and Edge Functions accept the new named keys (`SUPABASE_SECRET_KEY`; `_shared/keys.ts`) with legacy fallback
+- [ ] **Owner-gated, not started:** key rotation Pauses 1-4 (`RUNBOOK.md` section 5), `db:push` of 038, functions deploy and secrets, worker on the VPS, Vercel deploy, the live checks in `RUNBOOK.md` section 6. `retention_purge_enabled` stays `'false'`.
 - **Gate:** all of the above green on production URLs.
 
 ## Phase 13 — Android APK Packaging (Capacitor)

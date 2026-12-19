@@ -1,0 +1,40 @@
+# Standard Caddy, no plugins and no DNS-01. The site address comes from WORKER_HOSTNAME (compose passes it in), so moving
+# from <name>.duckdns.org to an agency domain is a DNS change plus a one-line .env edit.
+# Caddy writes no access log by default and none is enabled here: request bodies are selfies and must never be logged.
+{$WORKER_HOSTNAME} {
+	# Unauthenticated liveness probe: the worker answers {"ok":true} and nothing else (no version, no database state).
+	@health {
+		method GET
+		path /healthz
+	}
+	handle @health {
+		reverse_proxy worker:8080
+	}
+
+	# The only data route. Edge Functions call it with a bearer token; the worker checks the token.
+	@embed {
+		method POST
+		path /embed
+	}
+	handle @embed {
+		request_body {
+			max_size 6MB
+		}
+		reverse_proxy worker:8080 {
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 25s
+			}
+		}
+	}
+
+	handle {
+		respond "not found" 404
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+}

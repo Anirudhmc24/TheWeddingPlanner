@@ -65,6 +65,8 @@ Without `FACE_MODEL_PATH` the worker still runs but `face_count` stays 0 and bli
 
 ## Deploy (VPS or Fly.io), done in Phase 12
 
+**Chosen target: Ubuntu VPS + Caddy + a DuckDNS name. Follow `deploy/RUNBOOK.md`** (compose, Caddyfile, cert sync, firewall, health, rollback, key rotation). The generic notes below remain for reference.
+
 The worker needs a **fixed public IPv4** and must publish `FTP_PORT` (2121) **plus** the passive range `PASV_MIN_PORT`–`PASV_MAX_PORT` (30000–30020). Set `PASV_ADDRESS` to that IP. Railway is not suitable (single TCP port).
 
 ```bash

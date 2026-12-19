@@ -8,6 +8,7 @@
 // Raw text, files and the key are never logged; stored errors carry a short code only.
 import Anthropic from 'npm:@anthropic-ai/sdk@1';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { publishableKey } from '../_shared/keys.ts';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 import { json, preflight } from '../_shared/http.ts';
 import { EXTRACTION_MODEL, EXTRACTION_SCHEMA, SYSTEM_PROMPT } from './schema.ts';
@@ -48,7 +49,7 @@ Deno.serve(async (req) => {
   if (!authHeader) return json({ error: 'unauthorized' }, 401);
   if (!apiKey) return json({ error: 'extraction_not_configured' }, 503);
 
-  const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+  const supabase = createClient(Deno.env.get('SUPABASE_URL') ?? '', publishableKey(Deno.env.get.bind(Deno.env)), {
     global: { headers: { Authorization: authHeader } },
   });
 

@@ -60,3 +60,26 @@ def test_embed_token_may_be_empty_until_phase_10_but_never_weak():
 def test_inverted_cull_thresholds_rejected():
     with pytest.raises(ConfigError, match="CULL_REJECT_BELOW"):
         load_settings({**BASE, "CULL_REJECT_BELOW": "90", "CULL_SOFT_REJECT_BELOW": "10"})
+
+
+def _without_legacy():
+    return {k: v for k, v in BASE.items() if k != "SUPABASE_SERVICE_ROLE_KEY"}
+
+
+def test_named_secret_key_is_accepted_without_the_legacy_name():
+    s = load_settings({**_without_legacy(), "SUPABASE_SECRET_KEY": "sb_secret_media_worker"})
+    assert s.supabase_service_role_key == "sb_secret_media_worker"
+
+
+def test_named_secret_key_wins_over_the_legacy_key():
+    s = load_settings({**BASE, "SUPABASE_SECRET_KEY": "sb_secret_media_worker"})
+    assert s.supabase_service_role_key == "sb_secret_media_worker"
+
+
+def test_legacy_key_still_works_until_it_is_retired():
+    assert load_settings(BASE).supabase_service_role_key == "service-key"
+
+
+def test_no_key_at_all_names_the_new_variable():
+    with pytest.raises(ConfigError, match="SUPABASE_SECRET_KEY"):
+        load_settings(_without_legacy())

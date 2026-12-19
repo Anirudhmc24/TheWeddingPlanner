@@ -1,0 +1,55 @@
+# Wedding HQ media worker + Caddy, for one small Ubuntu VPS. Run from this folder:
+#   cp ../.env.example ../.env   (fill it in; never commit it)   then   docker compose --env-file ../.env up -d --build
+# (--env-file feeds ${WORKER_HOSTNAME} below; compose only auto-reads a .env in THIS folder. Use it on every compose command.)
+# State lives under /srv/wedding-hq (see RUNBOOK.md). Nothing here contains a secret value.
+name: wedding-hq
+
+services:
+  worker:
+    build: ..
+    image: wedding-hq-media-worker:${WORKER_TAG:-local}
+    restart: unless-stopped            # also retries until the first certificate has been synced into /certs
+    env_file: ../.env
+    environment:
+      EMBED_API_BIND: "0.0.0.0"        # inside the container only; Caddy reaches it over the compose network
+      FTP_TLS_CERT: /certs/fullchain.pem
+      FTP_TLS_KEY: /certs/privkey.pem
+      YUNET_MODEL_PATH: /models/face_detection_yunet_2023mar.onnx
+      SFACE_MODEL_PATH: /models/face_recognition_sface_2021dec.onnx
+      FACE_MODEL_PATH: /models/face_landmarker.task
+    # expose:, NEVER ports:, for 8080. A published port is wired by Docker straight into iptables and bypasses ufw,
+    # so the embed API would be reachable from the internet over plain HTTP. Only Caddy (same network) may reach it.
+    expose:
+      - "8080"
+    # The camera-facing FTPS ports are meant to be public. The range must match PASV_MIN_PORT..PASV_MAX_PORT.
+    ports:
+      - "2121:2121"
+      - "30000-30020:30000-30020"
+    volumes:
+      - /srv/wedding-hq/ingest:/data/ingest
+      - /srv/wedding-hq/quarantine:/data/quarantine
+      - /srv/wedding-hq/certs:/certs:ro
+      - /srv/wedding-hq/models:/models:ro
+    # Optional once the smoke test passes: `read_only: true` + `tmpfs: [/tmp]` (untested here, so off by default).
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 2g                      # YuNet + SFace + MediaPipe + JPEG decoding; size the VPS at 2-4 GB (RUNBOOK §1)
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - worker
+    environment:
+      WORKER_HOSTNAME: ${WORKER_HOSTNAME:?set WORKER_HOSTNAME in ../.env or the shell}
+    ports:
+      - "80:80"                        # Let's Encrypt HTTP-01 + redirect
+      - "443:443"                      # TLS-ALPN-01 + the public /embed and /healthz routes
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /srv/wedding-hq/caddy-data:/data      # certificates + ACME account; keep it, or renewals hit rate limits
+      - /srv/wedding-hq/caddy-config:/config
+    security_opt:
+      - no-new-privileges:true

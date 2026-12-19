@@ -1,0 +1,11 @@
+[Unit]
+Description=Check daily whether the worker's certificate was renewed
+
+[Timer]
+# 04:20 IST: outside ingest hours and after the 03:30 IST retention job. Caddy renews ~30 days before expiry.
+OnCalendar=*-*-* 22:50:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

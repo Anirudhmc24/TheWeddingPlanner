@@ -7,6 +7,7 @@
 // endpoints, and releasing the claim if nothing could be attempted.
 // Secrets: VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT. Endpoints and keys are never logged.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { publishableKey, secretKey } from '../_shared/keys.ts';
 import webpush from 'npm:web-push@3';
 import { json, preflight } from '../_shared/http.ts';
 import { isAllowedEndpoint, notificationPayload } from './payload.ts';
@@ -28,7 +29,7 @@ Deno.serve(async (req) => {
   if (!authHeader) return json({ error: 'unauthorized' }, 401);
 
   const url = Deno.env.get('SUPABASE_URL') ?? '';
-  const caller = createClient(url, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+  const caller = createClient(url, publishableKey(Deno.env.get.bind(Deno.env)), {
     global: { headers: { Authorization: authHeader } },
   });
   const { data: userData, error: userError } = await caller.auth.getUser(authHeader.replace(/^Bearer\s+/i, ''));
@@ -71,7 +72,7 @@ Deno.serve(async (req) => {
   }
   if (claimed !== true) return json({ error: 'already_sent' }, 409);
 
-  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', {
+  const admin = createClient(url, secretKey(Deno.env.get.bind(Deno.env)), {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: recipients, error: recipientsError } = await admin.rpc('push_recipients', { p_announcement: id });
