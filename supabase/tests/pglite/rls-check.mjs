@@ -2511,8 +2511,7 @@ for (const [who, uid] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAF
   });
 }
 // No HQ client role can add a guest photo, and the memories screen only reads.
-// Known gap (ARCHITECTURE section 12): client_admin and family are editors and can still DELETE a capture row through the
-// API (the Phase 7 tier policy is FOR ALL); that is deliberately not asserted here.
+// Deleting is covered by the Phase 9b delete-guard block (031) below.
 for (const [who, uid] of [['viewer', VIEWER], ['family', FAMILY], ['client_admin', CLIENT]]) {
   await as(uid, false, async () => {
     ok(await fails(`insert into guest_captures (project_id, event_id, guest_id, storage_path, bytes) values ($1, $2, $3, $4, 1000)`,
@@ -2525,6 +2524,79 @@ await as(VIEWER, false, async () => {
   ok(await updatedRows(`update guest_captures set wall_status = 'approved' where id = $1`, [MEM2]) === 0, 'viewer cannot change a shot\'s wall status');
 });
 ok((await memRow()) === 1, 'the unshared shot is still stored after all of the above');
+
+// --- 031: only internal HQ editors may delete a guest capture row -------------------------------------------------
+await sup(`update events set film_quota = 50 where id = $1`, [EV2]);
+const V = (n) => `30000000-0000-4000-8000-0000000009f${n.toString(16)}`;
+const mkVictim = async (n, pinned = false) => {
+  const pth = capPath(EV2, GUEST_B, V(n));
+  await sup(`insert into storage.objects (bucket_id, name) values ('event-media', $1)`, [pth]);
+  await sup(`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes, pin_to_wall, wall_status)
+    values ($1, $2, $3, $4, $5, 1000, $6, $7)`, [V(n), P, EV2, GUEST_B, pth, pinned, pinned ? 'pending' : 'none']);
+  return pth;
+};
+const victimPath = await mkVictim(0, true);
+const alive = async (n) => count(`select count(*) n from guest_captures where id = $1`, [V(n)]);
+const objAlive = async (pth) => count(`select count(*) n from storage.objects where bucket_id = 'event-media' and name = $1`, [pth]);
+for (const [who, uid, anon] of [
+  ['family', FAMILY, false], ['client_admin', CLIENT, false], ['viewer', VIEWER, false],
+  ['the guest who took it', DEV_F, true], ['another invited guest', DEV_A, true], ['an uninvited guest', DEV_E, true],
+  ['walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true],
+  ['stranger', STRANGER, true], ['owner of another organisation', OUTSIDER, false],
+]) {
+  await as(uid, anon, async () => {
+    ok(await updatedRows(`delete from guest_captures where id = $1`, [V(0)]) === 0, `${who} cannot delete a guest capture row`);
+    ok(await updatedRows(`delete from guest_captures where project_id = $1`, [P]) === 0, `${who} cannot bulk-delete guest capture rows`);
+    ok(await updatedRows(`delete from storage.objects where bucket_id = 'event-media' and name = $1`, [victimPath]) === 0, `${who} cannot delete the guest photo's bytes`);
+  });
+}
+ok((await alive(0)) === 1 && (await objAlive(victimPath)) === 1, 'after every refused delete the row and its bytes are still there');
+// editors keep their wall moderation (an UPDATE), which the delete split must not touch: each hides its own pinned shot
+for (const [i, [who, uid]] of [['family', FAMILY], ['client_admin', CLIENT]].entries()) {
+  const n = 5 + i;
+  await mkVictim(n, true);
+  await as(uid, false, async () => {
+    ok(await updatedRows(`update guest_captures set wall_status = 'hidden' where id = $1`, [V(n)]) === 1, `${who} can still hide a shot on the wall`);
+  });
+  ok((await sup(`select wall_status from guest_captures where id = $1`, [V(n)]))[0].wall_status === 'hidden', `${who}'s hide took effect`);
+}
+for (const [i, [who, uid]] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF]].entries()) {
+  const n = i + 1;
+  const pth = await mkVictim(n);
+  await as(uid, false, async () => {
+    ok(await updatedRows(`delete from guest_captures where id = $1`, [V(n)]) === 1, `${who} (internal HQ) can still delete a guest capture row`);
+    ok(await updatedRows(`delete from storage.objects where bucket_id = 'event-media' and name = $1`, [pth]) === 1, `${who} (internal HQ) can still delete the bytes`);
+  });
+  ok((await alive(n)) === 0 && (await objAlive(pth)) === 0, `${who}'s delete removed the row and the bytes`);
+}
+// inserts: only internal staff (on a guest's behalf) and the guest themselves
+const ins = (n) => [`insert into guest_captures (id, project_id, event_id, guest_id, storage_path, bytes) values ($1, $2, $3, $4, $5, 1000)`, [V(n), P, EV2, GUEST_B, capPath(EV2, GUEST_B, V(n))]];
+for (const [who, uid, anon] of [
+  ['family', FAMILY, false], ['client_admin', CLIENT, false], ['viewer', VIEWER, false],
+  ['another invited guest', DEV_A, true], ['an uninvited guest', DEV_E, true], ['walk-in', WD(3), true],
+  ['TV display', DISPLAY_DEV, true], ['anonymous "owner"', ROGUE, true], ['owner of another organisation', OUTSIDER, false],
+]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('42501', ...ins(10)), `${who} cannot insert a guest capture row`);
+  });
+}
+ok((await alive(10)) === 0, 'no refused insert left a row behind');
+for (const [i, [who, uid]] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF]].entries()) {
+  await as(uid, false, async () => {
+    ok(await updatedRows(...ins(11 + i)) === 1, `${who} (internal HQ) can still add a capture on a guest's behalf`);
+  });
+}
+await as(DEV_F, true, async () => {
+  ok(await updatedRows(...ins(14)) === 1, 'the guest still uploads their own shot through the guest policy');
+});
+await as(DEV_A, true, async () => {
+  ok(await failsWith('42501', ...ins(15)), 'a guest cannot insert a shot as another guest');
+});
+{
+  const pol = await sup(`select polname, polcmd from pg_policy where polrelid = 'public.guest_captures'::regclass and polcmd in ('d','*') order by 1`);
+  ok(pol.length === 1 && pol[0].polname === 'hq_delete' && pol[0].polcmd === 'd', 'no for-all policy remains on guest_captures; delete and insert are separate policies');
+}
+
 
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
