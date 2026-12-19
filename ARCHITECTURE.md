@@ -392,8 +392,10 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 - 2026-12-19, Phase 12, key rotation Pauses 2-3 (owner-run, Claude-verified where stated):
   - Pause 2: the `media_worker` secret key works in supabase-py 2.34.3 (it sends `apikey` and `Authorization: Bearer`, and both are accepted), so no `httpx` store rewrite. Vercel and local `.env.local` moved to the `default` publishable key. `push-send` and `intake-extract` redeployed with `--no-verify-jwt` (status confirmed `verify_jwt: false`; unauthenticated and garbage-token calls return 401 from the in-code `getUser()` check). `vault-enroll` and `vault-photos` remain undeployed until the VPS and `EMBED_*` secrets exist.
   - Pause 3: legacy `anon` and `service_role` API keys deactivated (reversible); guest invite, `/hq/login`, the worker probe, a real `push-send` and a real `intake-extract` all passed with no legacy fallback.
-  - **Still open: Pause 4.** The leaked Phase 8 token is a JWT signed by the legacy JWT secret; only the signing-keys migration and revoking that secret kills it.
+  - Pause 4 was completed afterwards (next entry).
   - Pending manual confirmation, deliberately not recorded as passed: the exact anonymous rate-limit rows (600), whether the named `edge_functions` key exists, the Auth Hooks check and a legacy "last used" snapshot, and the first `anonymise-expired-pledges` run in `cron.job_run_details` (21:45 UTC, 2026-12-19). `retention_purge_enabled` is still `'false'`.
+
+- 2026-12-19, Phase 12, key rotation Pause 4 (owner-run): the project was on the ECC (P-256) signing key `e04bcb06-60b5-41fd-87c8-9d1be088598b`; the legacy HS256 shared secret `f1400afb-d8dc-4150-9233-286e37ab3a24` was **revoked** (not deleted, so it can still be restored to standby), and the owner's post-revoke checks passed. Claude confirmed the public JWKS lists only the ES256 key. The leaked Phase 8 `service_role` token, signed by the legacy secret, is therefore no longer trusted. Pending manual confirmation, not recorded as passed: the JWT expiry value, the 600 rate-limit rows, whether the `edge_functions` key exists, the Auth Hooks check and legacy "last used" snapshot, cleanup of the Pause 3/4 test rows, and the first `anonymise-expired-pledges` run. `retention_purge_enabled` is still `'false'`.
 
 ## 13. Android APK packaging (Capacitor) — planned, "Phase 13"
 

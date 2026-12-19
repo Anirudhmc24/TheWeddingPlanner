@@ -158,7 +158,8 @@ Why: a guest session needs a personal invite link, so someone not on the list co
 - [x] PNG icons 192/512/maskable + apple-touch (`scripts/gen-icons.py`), `robots.txt` + `noindex`; Lighthouse 12 (no PWA category) on the production build: Performance 97, Accessibility 100, Best Practices 100, SEO below 100 is intentional (`noindex` + `robots.txt` on a private app)
 - [ ] Production rate limits, `pg_cron` verified, backups (owner dashboard checks; Pro daily backups recommended before May 2027, PITR optional and **not** a gate)
 - [x] Deploy artifacts written, **not run (no Docker here)**: `services/media-worker/deploy/` (compose with `expose:` 8080, Caddyfile, cert-sync, systemd timer, `RUNBOOK.md`); worker and Edge Functions accept the new named keys (`SUPABASE_SECRET_KEY`; `_shared/keys.ts`) with legacy fallback
-- [~] **Owner-gated:** key rotation Pauses 1-3 done (new keys live, legacy `anon`/`service_role` deactivated, `push-send` and `intake-extract` redeployed); **Pause 4 (signing keys, revoke the legacy JWT secret) still open**. Not started: `vault-enroll` / `vault-photos` deploy and `EMBED_*` secrets (`RUNBOOK.md` section 5), worker on the VPS, the live checks in `RUNBOOK.md` section 6. `retention_purge_enabled` stays `'false'`.
+- [x] Key rotation Pauses 1-4 done (owner-run, 2026-12-19): new keys live, legacy `anon`/`service_role` deactivated, `push-send` and `intake-extract` redeployed, legacy HS256 JWT secret **revoked** (kept, not deleted). Pending manual confirmation: JWT expiry value, 600 rate-limit rows, `edge_functions` key, Auth Hooks and legacy last-used snapshot, test-row cleanup, first `anonymise-expired-pledges` run
+- [ ] **Not started (VPS-dependent):** `vault-enroll` / `vault-photos` deploy and `EMBED_*` secrets, worker on the VPS, the live checks in `RUNBOOK.md` section 6. `retention_purge_enabled` stays `'false'`.
 - **Gate:** all of the above green on production URLs.
 
 ## Phase 13 — Android APK Packaging (Capacitor)
