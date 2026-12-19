@@ -114,4 +114,4 @@ There is deliberately no `supabase/config.toml`; `supabase/functions/DEPLOY.md` 
 
 ## 8. Lighthouse note
 
-Lighthouse SEO scores about 82 (not 100) **on purpose**: `robots.txt` disallows everything and the shell carries `noindex, nofollow`, because HQ and invitation pages are private. Performance, Accessibility and Best Practices are 97 / 100 / 100. Do not "fix" SEO.
+Lighthouse SEO scores about 82 (not 100) **on purpose**: `robots.txt` disallows everything and the shell carries `noindex, nofollow`, because HQ and invitation pages are private. Production-build scores on 2026-12-19: HQ login 97 / 100 / 100 / SEO 63, invite 95 / 93 / 96 / SEO 63 (Performance / Accessibility / Best Practices / SEO). SEO is 63 because `is-crawlable` fails by design (`noindex`, disallow-all `robots.txt`). Do not "fix" SEO. The invite Accessibility 93 is a real colour-contrast issue (ivory text on the marigold `bg-accent` button, 3.22:1 vs 4.5:1), tracked in `PLAN.md`.

@@ -7,7 +7,7 @@ const MOCK_HOST = 'e2e-mock.invalid';
 export interface MockApi {
   /** Every request that went to the mock Supabase origin, as "METHOD path". */
   readonly calls: string[];
-  /** Answer matching mock-origin requests. `match` is tested against "METHOD /path?query". First match wins. */
+  /** Answer matching mock-origin requests. `match` is tested against "METHOD /path?query". The most recently added match wins. */
   on(match: RegExp, respond: (route: Route) => Promise<void> | void): void;
 }
 
@@ -44,7 +44,7 @@ export const test = base.extend<{ api: MockApi; page: Page }>({
       return route.abort('blockedbyclient');   // fonts, analytics, anything else: no outside network
     });
 
-    await use({ calls, on: (match, respond) => void handlers.push({ match, respond }) });
+    await use({ calls, on: (match, respond) => void handlers.unshift({ match, respond }) });
 
     expect(forbiddenHits, 'no request may reach a real Supabase host').toEqual([]);
   },
