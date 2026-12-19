@@ -962,6 +962,7 @@ export type Database = {
       gift_pledges: {
         Row: {
           amount: number
+          anonymised_at: string | null
           bank_reference: string | null
           display_name: string | null
           experience_id: string | null
@@ -978,6 +979,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount: number
+          anonymised_at?: string | null
           bank_reference?: string | null
           display_name?: string | null
           experience_id?: string | null
@@ -993,6 +995,7 @@ export type Database = {
         }
         Update: {
           amount?: number
+          anonymised_at?: string | null
           bank_reference?: string | null
           display_name?: string | null
           experience_id?: string | null
@@ -3492,6 +3495,26 @@ export type Database = {
         }[]
       }
       get_default_project: { Args: Record<PropertyKey, never>; Returns: string }
+      gift_progress: {
+        Args: { p_project: string }
+        Returns: {
+          description: string
+          id: string
+          is_full: boolean
+          percent: number
+          pledge_count: number
+          sort: number
+          title: string
+        }[]
+      }
+      gift_retention: {
+        Args: { p_project: string }
+        Returns: {
+          anonymise_at: string
+          pledges_with_names: number
+          purge_enabled: boolean
+        }[]
+      }
       hq_biometric_requests: {
         Args: { p_project: string }
         Returns: {

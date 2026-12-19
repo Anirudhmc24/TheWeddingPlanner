@@ -2930,5 +2930,325 @@ ok((await sup(`update photos set embedded_at = now() where id = $1 returning emb
   ok(loose.length === 0, 'every Phase 10 definer function pins search_path to empty');
 }
 
+// --- Phase 11: gifts and wishes (035-037) ------------------------------------------------------------------------
+const GE = (await sup(`insert into gift_experiences (project_id, title, target_amount, sort) values ($1, 'Honeymoon dinner', 10000, 1) returning id`, [P]))[0].id;
+const GE_OFF = (await sup(`insert into gift_experiences (project_id, title, target_amount, sort, is_active) values ($1, 'Closed idea', 5000, 2, false) returning id`, [P]))[0].id;
+const GE_OPEN = (await sup(`insert into gift_experiences (project_id, title, sort) values ($1, 'Anything goes', 3) returning id`, [P]))[0].id;
+const GE_OTHER = (await sup(`insert into gift_experiences (project_id, title, target_amount) values ($1, 'Other project', 100) returning id`, [OTHER_P]))[0].id;
+const WG3 = (await sup(`select guest_id from guest_sessions where auth_user_id = $1`, [WD(3)]))[0].guest_id;
+const GPL_RET = 'returning id, status, pledged_at, reconciled_at, reconciled_by, thank_you_sent_at, bank_reference';
+const GPL = `insert into gift_pledges (project_id, guest_id, experience_id, amount, display_name, method) values ($1, $2, $3, $4, $5, $6) ${GPL_RET}`;
+const GPL_SPOOF = `insert into gift_pledges (project_id, guest_id, experience_id, amount, display_name, method, status, pledged_at, reconciled_at, reconciled_by, thank_you_sent_at, bank_reference)
+  values ($1, $2, $3, 2500, 'Anand', 'upi', 'received', '2000-01-01', now(), $4, now(), 'UTR123') ${GPL_RET}`;
+const pledgeRow = async (id) => (await sup(`select * from gift_pledges where id = $1`, [id]))[0];
+const geRow = async (id) => (await sup(`select * from gift_experiences where id = $1`, [id]))[0];
+const progress = async (project = P) => (await db.query(`select * from gift_progress($1)`, [project])).rows;
+const pledgesBefore = await count(`select count(*) n from gift_pledges`);
+
+// --- a guest's own pledge: always `pledged`, server time, no reconciliation fields -------------------------------------
+let PL1;
+await as(DA, true, async () => {
+  const r = (await db.query(GPL_SPOOF, [P, G1, GE, OWNER])).rows[0];
+  PL1 = r.id;
+  ok(r.status === 'pledged', 'a guest cannot set a pledge status other than pledged (received is forced back)');
+  ok(r.reconciled_at === null && r.reconciled_by === null && r.thank_you_sent_at === null && r.bank_reference === null,
+    'a guest cannot set reconciliation, thank-you or bank reference fields');
+  ok(Math.abs(Date.now() - new Date(r.pledged_at).getTime()) < 120000, 'the pledge time is the server clock, not the guest\'s value');
+  for (const st of ['unmatched', 'cancelled']) {
+    const x = (await db.query(`insert into gift_pledges (project_id, guest_id, amount, display_name, status) values ($1, $2, 10, 'Anand', $3) returning status`, [P, G1, st])).rows[0];
+    ok(x.status === 'pledged', `a guest cannot create a pledge as ${st}`);
+  }
+  ok(await failsWith('22023', GPL, [P, G1, null, 0, 'Anand', 'upi']), 'a guest cannot pledge an amount of zero');
+  ok(await fails(GPL, [P, G1, null, -5, 'Anand', 'upi']), 'a guest cannot pledge a negative amount');
+  ok(await failsWith('22023', GPL, [P, G1, null, 200001, 'Anand', 'upi']), 'a guest cannot pledge more than 2,00,000');
+  ok(await count(`select count(*) n from (select 1 from gift_pledges where amount > 200000) x`) === 0, 'no refused amount left a row');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, 'Anand', 'cheque']), 'a guest cannot choose cheque');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, 'Anand', 'card']), 'a guest cannot choose card');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, null, 'upi']), 'a guest must say who the blessing is from');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, '   ', 'upi']), 'a blank name is refused');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, 'A'.repeat(61), 'upi']), 'a 61-character name is refused');
+  ok(await failsWith('22023', GPL, [P, G1, null, 100, 'Anand\u0007', 'upi']), 'a control character in the name is refused');
+  ok(await failsWith('22023', GPL, [P, G1, GE_OFF, 100, 'Anand', 'upi']), 'a guest cannot pledge to an inactive experience');
+  ok(await failsWith('22023', GPL, [P, G1, GE_OTHER, 100, 'Anand', 'upi']), "a guest cannot pledge to another project's experience");
+  ok(await failsWith('42501', GPL, [P, G3, null, 100, 'Anand', 'upi']), 'a guest cannot pledge as another guest');
+  ok(await failsWith('42501', GPL, [OTHER_P, G1, null, 100, 'Anand', 'upi']), 'a guest cannot pledge into another project');
+  ok(await updatedRows(`update gift_pledges set amount = 1 where id = $1`, [PL1]) === 0, 'a guest cannot edit their pledge');
+  ok(await updatedRows(`update gift_pledges set status = 'received' where id = $1`, [PL1]) === 0, 'a guest cannot reconcile their own pledge');
+  ok(await updatedRows(`delete from gift_pledges where id = $1`, [PL1]) === 0, 'a guest cannot delete their pledge');
+  ok(await updatedRows(`update gift_experiences set pledged_amount = 999999 where id = $1`, [GE]) === 0, 'a guest cannot write an experience total');
+  ok(await fails(`insert into gift_experiences (project_id, title) values ($1, 'mine')`, [P]), 'a guest cannot create an experience');
+  ok(await count(`select count(*) n from gift_pledges where guest_id <> $1`, [G1]) === 0, 'a guest reads only their own pledges');
+});
+ok((await geRow(GE)).pledged_amount == 2500, 'the experience total counts the pledge (trigger-maintained)');
+ok(await failsWith('42501', `select * from gift_progress($1)`, [P]), 'gift_progress needs a session (no user is refused)');
+
+// the cap: 20 non-cancelled pledges per guest
+await as(DA, true, async () => {
+  const have = await count(`select count(*) n from gift_pledges where guest_id = $1 and status <> 'cancelled'`, [G1]);
+  for (let i = have; i < 20; i++) await db.query(GPL, [P, G1, null, 11 + i, 'Anand', 'cash']);
+  ok(await count(`select count(*) n from gift_pledges where guest_id = $1`, [G1]) === 20, 'a guest can hold 20 pledges');
+  ok(await failsWith('P0001', GPL, [P, G1, null, 11, 'Anand', 'cash']), 'the 21st pledge is refused');
+});
+await as(D3, true, async () => {
+  ok(await count(`select count(*) n from gift_pledges`) === 0, "another guest reads none of the first guest's pledges");
+  await db.query(GPL, [P, G3, GE_OPEN, 300, 'Skipper', 'bank_transfer']);
+  ok(await count(`select count(*) n from gift_pledges`) === 1, 'the cap is per guest: a second guest can still pledge');
+});
+await as(FAMILY, false, async () => {
+  const one = (await db.query(`select id from gift_pledges where guest_id = $1 and experience_id is null limit 1`, [G1])).rows[0].id;
+  ok(await updatedRows(`update gift_pledges set status = 'cancelled' where id = $1`, [one]) === 1, 'an editor can cancel a pledge');
+});
+await as(DA, true, async () => {
+  await db.query(GPL, [P, G1, null, 77, 'Anand', 'upi']);
+  ok(true, 'a cancelled pledge frees a slot');
+});
+
+// refused callers
+for (const [who, uid, anon] of [
+  ['viewer', VIEWER, false], ['TV display', DISPLAY_DEV, true], ['walk-in', WD(3), true], ['stranger', STRANGER, true],
+  ['anonymous "owner"', ROGUE, true], ['owner of another organisation', OUTSIDER, false],
+]) {
+  await as(uid, anon, async () => {
+    ok(await fails(GPL, [P, G1, null, 100, 'X', 'upi']), `${who} cannot record a pledge`);
+    ok(await fails(GPL, [P, WG3, null, 100, 'X', 'upi']), `${who} cannot record a pledge as the walk-in either`);
+    ok(await fails(`insert into gift_experiences (project_id, title) values ($1, 'x')`, [P]), `${who} cannot create an experience`);
+  });
+}
+ok(await count(`select count(*) n from gift_pledges where display_name = 'X'`) === 0, 'no refused caller left a pledge');
+// a walk-in: not through the 028 policy and not through the guard
+await as(WD(3), true, async () => {
+  ok(await failsWith('42501', GPL, [P, WG3, null, 100, 'Walker', 'upi']), 'a walk-in is refused 42501');
+});
+
+// --- reads ----------------------------------------------------------------------------------------------------------
+const pledgeTotal = await count(`select count(*) n from gift_pledges`);
+for (const [who, uid] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF], ['family', FAMILY], ['client_admin', CLIENT]]) {
+  await as(uid, false, async () => {
+    ok(await count(`select count(*) n from gift_pledges`) === pledgeTotal, `${who} reads every pledge`);
+    ok(await count(`select count(*) n from gift_experiences where project_id = $1`, [P]) === 3, `${who} reads every experience of the project, active or not`);
+  });
+}
+for (const [who, uid, anon] of [
+  ['viewer', VIEWER, false], ['TV display', DISPLAY_DEV, true], ['stranger', STRANGER, true], ['anonymous "owner"', ROGUE, true],
+  ['owner of another organisation', OUTSIDER, false],
+]) {
+  await as(uid, anon, async () => {
+    ok(await count(`select count(*) n from gift_pledges`) === 0, `${who} reads 0 pledges`);
+    ok(await count(`select count(*) n from gift_experiences`) === 0, `${who} reads 0 experiences`);
+  });
+}
+for (const [who, uid] of [['an invited guest', DA], ['an uninvited guest', DEV_E], ['a walk-in', WD(3)]]) {
+  await as(uid, true, async () => {
+    ok(await count(`select count(*) n from gift_experiences`) === 0, `${who} has no direct read of experiences (so no rupee targets or totals)`);
+  });
+}
+
+// gift_progress: percentages and counts, never rupees or names
+for (const [who, uid, anon] of [['owner', OWNER, false], ['viewer', VIEWER, false], ['family', FAMILY, false], ['client_admin', CLIENT, false], ['an invited guest', DA, true], ['an uninvited guest', DEV_E, true]]) {
+  await as(uid, anon, async () => {
+    const rows = await progress();
+    const dinner = rows.find((r) => r.id === GE);
+    ok(rows.length === 3 && dinner?.percent === 25 && dinner.pledge_count === 1 && dinner.is_full === false, `${who} reads the chip-in as 25% with one blessing`);
+    ok(!rows.some((r) => r.id === GE_OFF), `${who} never sees an inactive experience`);
+    ok(rows.find((r) => r.id === GE_OPEN)?.percent === null, `${who} sees no percentage for an experience without a target`);
+    ok(rows.find((r) => r.id === null)?.pledge_count === 19, `${who} sees the count of blessings with no experience`);
+    ok(Object.keys(rows[0]).sort().join() === 'description,id,is_full,percent,pledge_count,sort,title', `${who} gets no rupee, name or guest column from gift_progress`);
+  });
+}
+for (const [who, uid, anon] of [['a walk-in', WD(3), true], ['TV display', DISPLAY_DEV, true], ['stranger', STRANGER, true], ['anonymous "owner"', ROGUE, true], ['owner of another organisation', OUTSIDER, false]]) {
+  await as(uid, anon, async () => {
+    ok(await failsWith('42501', `select * from gift_progress($1)`, [P]), `${who} cannot read gift_progress`);
+  });
+}
+await as(CLIENT, false, async () => { ok(await failsWith('42501', `select * from gift_progress($1)`, [OTHER_P]), "a client_admin of one project cannot read another project's progress"); });
+await as(OWNER, false, async () => { ok((await progress(OTHER_P)).length === 2, 'an org owner reads the progress of every project in the organisation (experience + blessings rows)'); });
+await as(DA, true, async () => { ok(await failsWith('42501', `select * from gift_progress($1)`, [OTHER_P]), "a guest cannot read another project's progress"); });
+await as(DA, true, async () => { ok(await failsWith('42501', `select * from gift_progress(null)`), 'a null project is refused'); });
+
+// --- percentage maths and the total -------------------------------------------------------------------------------------
+await as(FAMILY, false, async () => {
+  ok(await updatedRows(`update gift_experiences set target_amount = 2500 where id = $1`, [GE]) === 1, 'an editor can change a target');
+  const r = (await progress()).find((x) => x.id === GE);
+  ok(r.percent === 100 && r.is_full === true, 'reaching the target shows 100% and a full experience');
+  await db.query(`update gift_experiences set target_amount = 1000 where id = $1`, [GE]);
+  ok((await progress()).find((x) => x.id === GE).percent === 100, 'over the target still shows 100%');
+  await db.query(`update gift_experiences set target_amount = 3 * 2500 where id = $1`, [GE]);
+  ok((await progress()).find((x) => x.id === GE).percent === 33, 'the percentage is rounded down (2500 of 7500 is 33%)');
+  await db.query(`update gift_experiences set target_amount = 10000 where id = $1`, [GE]);
+});
+
+// --- HQ editors reconcile; the server stamps ---------------------------------------------------------------------------
+for (const [who, uid] of [['family', FAMILY], ['client_admin', CLIENT]]) {
+  await as(uid, false, async () => {
+    const before = await pledgeRow(PL1);
+    ok(await updatedRows(`update gift_pledges set reconciled_by = $2, reconciled_at = '2001-01-01' where id = $1`, [PL1, OWNER]) === 1
+       && (await pledgeRow(PL1)).reconciled_by === before.reconciled_by, `${who} cannot name the reconciler while the status is unchanged`);
+    ok(await updatedRows(`update gift_pledges set status = 'received', reconciled_by = $2, reconciled_at = '2001-01-01', bank_reference = '  UTR-7  ' where id = $1`, [PL1, OWNER]) === 1, `${who} marks a pledge received`);
+    const r = await pledgeRow(PL1);
+    ok(r.status === 'received' && r.reconciled_by === uid && Math.abs(Date.now() - new Date(r.reconciled_at).getTime()) < 120000, `${who}'s reconciliation is stamped by the server with their own id`);
+    ok(r.bank_reference === 'UTR-7', `${who} can record a trimmed bank reference`);
+    ok(await updatedRows(`update gift_pledges set status = 'pledged' where id = $1`, [PL1]) === 1
+       && (await pledgeRow(PL1)).reconciled_by === null, `${who} moving a pledge back clears the reconciliation stamp`);
+    ok(await failsWith('22023', `update gift_pledges set bank_reference = $2 where id = $1`, [PL1, 'x'.repeat(81)]), `${who} cannot store a bank reference over 80 characters`);
+    ok(await failsWith('22023', `update gift_pledges set guest_id = $2 where id = $1`, [PL1, G3]), `${who} cannot change who gave`);
+    ok(await failsWith('22023', `update gift_pledges set display_name = 'Someone else' where id = $1`, [PL1]), `${who} cannot rename the giver`);
+    ok(await failsWith('22023', `update gift_pledges set pledged_at = '2000-01-01' where id = $1`, [PL1]), `${who} cannot change when it was pledged`);
+    ok(await failsWith('22023', `update gift_pledges set anonymised_at = now() where id = $1`, [PL1]), `${who} cannot mark a pledge anonymised`);
+    ok(await fails(`update gift_pledges set project_id = $2 where id = $1`, [PL1, OTHER_P]), `${who} cannot move a pledge to another project`);
+    ok(await updatedRows(`delete from gift_pledges where id = $1`, [PL1]) === 0, `${who} cannot delete a pledge (cancel it instead)`);
+    ok(await updatedRows(`delete from gift_pledges where project_id = $1`, [P]) === 0, `${who} cannot bulk-delete pledges`);
+  });
+}
+await as(VIEWER, false, async () => {
+  ok(await updatedRows(`update gift_pledges set status = 'received' where id = $1`, [PL1]) === 0, 'a viewer cannot reconcile');
+  ok(await updatedRows(`delete from gift_pledges where id = $1`, [PL1]) === 0, 'a viewer cannot delete a pledge');
+  ok(await updatedRows(`update gift_experiences set title = 'x' where id = $1`, [GE]) === 0, 'a viewer cannot edit an experience');
+});
+await as(FAMILY, false, async () => {
+  await db.query(`update gift_pledges set status = 'received' where id = $1`, [PL1]);
+  ok((await geRow(GE)).pledged_amount == 2500, 'received still counts toward the total');
+  await db.query(`update gift_pledges set status = 'unmatched' where id = $1`, [PL1]);
+  ok((await geRow(GE)).pledged_amount == 0 && (await progress()).find((x) => x.id === GE).percent === 0, 'unmatched drops out of the total');
+  await db.query(`update gift_pledges set status = 'received' where id = $1`, [PL1]);
+});
+
+// thank-you stamp
+await as(FAMILY, false, async () => {
+  await db.query(`update gift_pledges set thank_you_sent_at = '2000-01-01' where id = $1`, [PL1]);
+  const t1 = (await pledgeRow(PL1)).thank_you_sent_at;
+  ok(Math.abs(Date.now() - new Date(t1).getTime()) < 120000, 'the thank-you time is stamped by the server');
+  await db.query(`update gift_pledges set thank_you_sent_at = '2001-01-01' where id = $1`, [PL1]);
+  ok(+(await pledgeRow(PL1)).thank_you_sent_at === +t1, 'a second thank-you mark keeps the first time');
+  await db.query(`update gift_pledges set thank_you_sent_at = null where id = $1`, [PL1]);
+  ok((await pledgeRow(PL1)).thank_you_sent_at === null, 'a thank-you mark can be cleared');
+});
+
+// "Record a gift": an editor adds a gift handed over at the venue
+let REC;
+await as(FAMILY, false, async () => {
+  const r = (await db.query(`insert into gift_pledges (project_id, experience_id, amount, display_name, method, status, pledged_at)
+     values ($1, $2, 5000, 'Uncle Raj', 'cash', 'received', '2000-01-01') ${GPL_RET}`, [P, GE])).rows[0];
+  REC = r.id;
+  ok(r.status === 'received' && r.reconciled_by === FAMILY && Math.abs(Date.now() - new Date(r.pledged_at).getTime()) < 120000, 'an editor records a gift with no guest account: stamped and received');
+  ok(await failsWith('22023', `insert into gift_pledges (project_id, amount, display_name) values ($1, 10000001, 'Big')`, [P]), 'an editor cannot record an absurd amount');
+  ok(await updatedRows(`update gift_pledges set experience_id = $2 where id = $1`, [REC, GE_OFF]) === 1, 'an editor can file a gift under any experience of the project');
+  ok(await fails(`update gift_pledges set experience_id = $2 where id = $1`, [REC, GE_OTHER]), "an editor cannot file a gift under another project's experience");
+  ok(await failsWith('22023', `insert into gift_experiences (project_id, title) values ($1, '   ')`, [P]), 'an experience needs a title');
+  ok(await failsWith('22023', `insert into gift_experiences (project_id, title, description) values ($1, 'x', $2)`, [P, 'd'.repeat(501)]), 'an experience description is capped at 500 characters');
+});
+// the totals belong to the trigger
+for (const [who, uid] of [['owner', OWNER], ['family', FAMILY]]) {
+  await as(uid, false, async () => {
+    const before = (await geRow(GE)).pledged_amount;
+    await db.query(`update gift_experiences set pledged_amount = 999999, title = 'Honeymoon dinner' where id = $1`, [GE]);
+    ok((await geRow(GE)).pledged_amount == before, `${who} cannot write an experience total`);
+    const e = (await db.query(`insert into gift_experiences (project_id, title, pledged_amount) values ($1, 'Seeded', 50) returning pledged_amount`, [P])).rows[0];
+    ok(e.pledged_amount == 0, `${who} cannot seed an experience with a total`);
+    await db.query(`delete from gift_experiences where title = 'Seeded'`);
+  });
+}
+
+// deleting: internal staff only
+for (const [i, [who, uid]] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF]].entries()) {
+  const id = (await sup(`insert into gift_pledges (project_id, amount, display_name) values ($1, 10, 'Del ${i}') returning id`, [P]))[0].id;
+  await as(uid, false, async () => {
+    ok(await updatedRows(`delete from gift_pledges where id = $1`, [id]) === 1, `${who} (internal HQ) can delete a pledge`);
+  });
+}
+// a guest removed from the list: the pledge stays, the link goes
+{
+  const GX = (await sup(`insert into guests (project_id, full_name) values ($1, 'Removed Guest') returning id`, [P]))[0].id;
+  const id = (await sup(`insert into gift_pledges (project_id, guest_id, amount, display_name) values ($1, $2, 90, 'Removed') returning id`, [P, GX]))[0].id;
+  await as(FAMILY, false, async () => { ok(await updatedRows(`delete from guests where id = $1`, [GX]) === 1, 'an editor can remove a guest who has pledged'); });
+  const r = await pledgeRow(id);
+  ok(r && r.guest_id === null && r.display_name === 'Removed', 'removing the guest keeps the pledge and drops only the link');
+}
+
+// --- wishes: just-for-the-couple stays private --------------------------------------------------------------------------
+await sup(`insert into guest_wishes (project_id, guest_id, body, show_on_wall, wall_status) values ($1, $2, 'Only for you two', false, 'none'), ($1, $2, 'Shown on the wall', true, 'approved'), ($1, $2, 'Waiting for the family', true, 'pending')`, [P, GUEST_B]);
+// the wish guard forces non-editors back to pending, so a family member approves the one meant for the wall
+await as(FAMILY, false, async () => { await db.query(`update guest_wishes set wall_status = 'approved' where body = 'Shown on the wall'`); });
+for (const [who, uid] of [['owner', OWNER], ['planner', PLANNER], ['staff', STAFF], ['family', FAMILY], ['client_admin', CLIENT]]) {
+  await as(uid, false, async () => {
+    ok(await count(`select count(*) n from guest_wishes where body = 'Only for you two'`) === 1, `${who} reads a wish meant just for the couple`);
+    ok(await count(`select count(*) n from guest_wishes where body = 'Waiting for the family'`) === 1, `${who} reads a wish waiting for the wall`);
+  });
+}
+await as(VIEWER, false, async () => {
+  ok(await count(`select count(*) n from guest_wishes where body = 'Only for you two'`) === 0, 'a viewer cannot read a wish meant just for the couple');
+  ok(await count(`select count(*) n from guest_wishes where body = 'Waiting for the family'`) === 0, 'a viewer cannot read a wish still waiting');
+  ok(await count(`select count(*) n from guest_wishes where body = 'Shown on the wall'`) === 1, 'a viewer reads a wish that is on the wall');
+  ok(await count(`select count(*) n from guest_wishes where not (show_on_wall and wall_status = 'approved')`) === 0, 'a viewer reads only wall-approved wishes');
+});
+await as(DISPLAY_DEV, true, async () => {
+  ok(await count(`select count(*) n from guest_wishes where body in ('Only for you two', 'Waiting for the family')`) === 0, 'the TV still reads wall-approved wishes only');
+});
+await as(OUTSIDER, false, async () => { ok(await count(`select count(*) n from guest_wishes`) === 0, "another organisation's owner reads no wishes"); });
+
+// --- retention (037) ----------------------------------------------------------------------------------------------------------
+{
+  const proj = (await sup(`select starts_on, ends_on from projects where id = $1`, [P]))[0];
+  const cfgBefore = (await sup(`select value from app_config where key = 'retention_purge_enabled'`))[0]?.value;
+  const named = async () => count(`select count(*) n from gift_pledges where project_id = $1 and (guest_id is not null or display_name is not null or bank_reference is not null)`, [P]);
+  const namedBefore = await named();
+  await sup(`update projects set starts_on = current_date - 402, ends_on = current_date - 400 where id = $1`, [P]);
+
+  await as(OWNER, false, async () => { ok(await failsWith('42501', `select private.anonymise_expired_pledges()`), 'even the owner cannot run the anonymiser'); });
+  ok((await sup(`select private.anonymise_expired_pledges() n`))[0].n === 0 && await named() === namedBefore, 'with the purge switch off nothing is anonymised, even a year past the wedding');
+  for (const [who, uid, anon] of [['viewer', VIEWER, false], ['owner', OWNER, false], ['a guest', DA, true]]) {
+    await as(uid, anon, async () => {
+      if (who === 'a guest') ok(await failsWith('42501', `select * from gift_retention($1)`, [P]), 'a guest cannot read the pledge retention schedule');
+      else ok((await db.query(`select * from gift_retention($1)`, [P])).rows[0].pledges_with_names === namedBefore, `${who} reads the retention count`);
+    });
+  }
+  for (const [who, uid, anon] of [['TV display', DISPLAY_DEV, true], ['walk-in', WD(3), true], ['anonymous "owner"', ROGUE, true], ['owner of another organisation', OUTSIDER, false]]) {
+    await as(uid, anon, async () => { ok(await failsWith('42501', `select * from gift_retention($1)`, [P]), `${who} cannot read the pledge retention schedule`); });
+  }
+
+  await sup(`update app_config set value = 'true' where key = 'retention_purge_enabled'`);
+  const totalBefore = (await geRow(GE)).pledged_amount;
+  const anonymised = (await sup(`select private.anonymise_expired_pledges() n`))[0].n;
+  ok(anonymised > 0 && await named() === 0, 'with the switch on every named pledge past the cutoff is anonymised');
+  ok((await geRow(GE)).pledged_amount == totalBefore, 'anonymising keeps the amounts, so experience totals survive');
+  const gone = await pledgeRow(PL1);
+  ok(gone && gone.guest_id === null && gone.display_name === null && gone.bank_reference === null && gone.anonymised_at !== null && Number(gone.amount) === 2500, 'an anonymised pledge keeps its amount and loses name, guest and reference');
+  ok(await count(`select count(*) n from audit_log where table_name = 'gift_pledges' and (coalesce(old_data ->> 'display_name', new_data ->> 'display_name', old_data ->> 'guest_id', new_data ->> 'guest_id') is not null)`) === 0, 'the audit trail no longer holds a pledge giver (the anonymising update included)');
+  ok(await count(`select count(*) n from audit_log where table_name = 'gift_pledges' and row_id = $1`, [PL1]) > 0, 'the audit rows themselves stay');
+  ok((await sup(`select private.anonymise_expired_pledges() n`))[0].n === 0, 'a second run finds nothing to do');
+  await as(DA, true, async () => { ok(await count(`select count(*) n from gift_pledges where id = $1`, [PL1]) === 0, 'the giver no longer reads an anonymised pledge (the link is gone)'); });
+  await as(FAMILY, false, async () => {
+    ok(await failsWith('22023', `update gift_pledges set bank_reference = 'late' where id = $1`, [PL1]), 'an editor cannot add a reference to an anonymised pledge');
+    ok(await failsWith('22023', `update gift_pledges set anonymised_at = null where id = $1`, [PL1]), 'an editor cannot un-anonymise a pledge');
+    ok(await updatedRows(`update gift_pledges set thank_you_sent_at = now() where id = $1`, [PL1]) === 1, 'thank-you tracking still works on an anonymised pledge');
+  });
+  ok(await failsSup('22023', `update gift_pledges set display_name = 'Back again' where id = $1`, [PL1]), 'not even a trusted caller can restore a name');
+  ok(await failsSup('22023', `update gift_pledges set anonymised_at = null where id = $1`, [PL1]), 'not even a trusted caller can clear anonymised_at');
+
+  await sup(`update projects set starts_on = $2, ends_on = $3 where id = $1`, [P, proj.starts_on, proj.ends_on]);
+  if (cfgBefore === undefined) await sup(`delete from app_config where key = 'retention_purge_enabled'`);
+  else await sup(`update app_config set value = $1 where key = 'retention_purge_enabled'`, [cfgBefore]);
+}
+ok(pledgesBefore === 0, 'no gift pledge existed before Phase 11 fixtures');
+
+// hygiene
+{
+  const pub = ['gift_progress(uuid)', 'gift_retention(uuid)'];
+  const priv = ['gift_pledge_guard()', 'gift_experience_guard()', 'anonymise_expired_pledges()'];
+  const pr = (await db.query(`select
+    ${pub.map((f, i) => `has_function_privilege('anon', 'public.${f}', 'execute') a${i}, has_function_privilege('authenticated', 'public.${f}', 'execute') g${i}`).join(', ')},
+    ${priv.map((f, i) => `has_function_privilege('anon', 'private.${f}', 'execute') p${i}, has_function_privilege('authenticated', 'private.${f}', 'execute') q${i}`).join(', ')}`)).rows[0];
+  ok(Object.entries(pr).filter(([k]) => /^[apq]\d+$/.test(k)).every(([, v]) => v === false), 'anon can run no Phase 11 function; clients can run no private Phase 11 function');
+  ok(pr.g0 && pr.g1, 'gift_progress and gift_retention are granted to authenticated (each checks the caller)');
+  const loose = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname in ('public', 'private') and p.prosecdef
+      and p.proname in ('gift_progress', 'gift_retention', 'gift_pledge_guard', 'gift_experience_guard', 'anonymise_expired_pledges')
+      and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(loose.length === 0, 'every Phase 11 definer function pins search_path to empty');
+  const pol = await sup(`select polrelid::regclass::text t, polname, polcmd from pg_policy where polrelid in ('public.gift_pledges'::regclass, 'public.gift_experiences'::regclass)`);
+  ok(!pol.some((p) => p.polname === 'audience_read'), 'no audience (guest / TV) read policy remains on gift_experiences');
+  ok(!pol.some((p) => p.t === 'gift_pledges' && p.polcmd === '*'), 'no for-all policy remains on gift_pledges: insert, update and delete are separate');
+  ok(await count(`select count(*) n from pg_class c where c.relname = 'v_gift_reconciliation'`) === 0, 'no gift view exists that could bypass the editor-only reads');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);
