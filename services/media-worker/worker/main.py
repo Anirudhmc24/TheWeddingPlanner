@@ -1,6 +1,7 @@
 """Entry point: `python -m worker.main` — validates config, then serves camera FTP(S) ingest.
 
-The private embed API (selfie → vector) is Phase 10 and is not started here.
+Also serves the private embed API (selfie → vector) when EMBED_API_TOKEN is set, and runs the daily retention
+purge. The purge is inert until the owner switches `app_config.retention_purge_enabled` on in the database.
 """
 
 from __future__ import annotations
@@ -8,14 +9,35 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from .config import ConfigError, load_settings
-from .faces import FaceDetector, NullDetector
+from .config import ConfigError, Settings, load_settings
+from .embed_api import build_embed_server
+from .faces import FaceDetector, FaceEmbedder, NullDetector, NullEmbedder, SFaceEmbedder
 from .ftp_server import build_server
 from .ingest import prune_quarantine
+from .retention import purge_retention
 from .store import SupabaseStore
 
 SWEEP_SECONDS = 300
+PURGE_AT = (3, 30)   # 03:30 India time, after the 03:00 pg_cron biometric purge
+PURGE_TZ = ZoneInfo("Asia/Kolkata")
+
+
+def next_purge_after(now: datetime) -> datetime:
+    """The next 03:30 IST strictly after `now` (timezone-aware)."""
+    local = now.astimezone(PURGE_TZ)
+    run = local.replace(hour=PURGE_AT[0], minute=PURGE_AT[1], second=0, microsecond=0)
+    return run if run > local else run + timedelta(days=1)
+
+
+def build_embedder(settings: Settings, log: logging.Logger) -> FaceEmbedder:
+    yunet, sface = settings.yunet_model_path, settings.sface_model_path
+    if yunet and sface and yunet.is_file() and sface.is_file():
+        return SFaceEmbedder.from_files(yunet, sface)
+    log.warning("YUNET_MODEL_PATH / SFACE_MODEL_PATH not set or missing: no face vectors, the Vault finds nothing")
+    return NullEmbedder()
 
 
 def main() -> int:
@@ -45,9 +67,31 @@ def main() -> int:
 
     store = SupabaseStore(settings.supabase_url, settings.supabase_service_role_key)
     settings.ingest_root.mkdir(parents=True, exist_ok=True)
-    server, service = build_server(settings, store, detector)
+    embedder = build_embedder(settings, log)
+    server, service = build_server(settings, store, detector, embedder)
 
     stop = threading.Event()
+
+    if settings.embed_api_token:
+        embed_server = build_embed_server(settings, embedder)
+        threading.Thread(target=embed_server.serve_forever, name="embed-api", daemon=True).start()
+        log.info("embed API listening on %s:%s", settings.embed_api_bind, settings.embed_api_port)
+    else:
+        embed_server = None
+        log.info("EMBED_API_TOKEN is empty: the embed API (Photo Vault enrolment) is off")
+
+    def purger() -> None:
+        while not stop.is_set():
+            now = datetime.now(PURGE_TZ)
+            if stop.wait((next_purge_after(now) - now).total_seconds()):
+                return
+            try:
+                report = purge_retention(store, execute=True)
+                log.info("retention: %d row(s) deleted, %d kept for the next run", report.rows_deleted, report.failed)
+            except Exception as exc:   # a failed night is retried tomorrow
+                log.error("retention purge failed: %s", type(exc).__name__)
+
+    threading.Thread(target=purger, name="retention", daemon=True).start()
 
     def sweeper() -> None:
         while not stop.is_set():
@@ -63,6 +107,8 @@ def main() -> int:
         log.info("shutting down")
     finally:
         stop.set()
+        if embed_server is not None:
+            embed_server.shutdown()
         server.close_all()
         service.shutdown()
     return 0

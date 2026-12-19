@@ -1,8 +1,10 @@
-"""Per-file ingest: credential check → verify → dedupe → grade → cull → upload → insert → clean up.
+"""Per-file ingest: credential check → verify → dedupe → grade → cull → embed → upload → insert → faces → clean up.
 
 The order matters: the dedupe lookup runs BEFORE any grading or upload, so a camera retry costs one
 query. Uploads happen before the row insert (the row is what makes a photo visible), and a failed or
-raced insert deletes the objects it just wrote.
+raced insert deletes the objects it just wrote. Face vectors are computed from the graded bytes before the upload
+but written only after the photo row exists; if that write fails the photo stays (embedded_at is left null) and
+`backfill-embeddings` finishes it. Vectors and pixels are never logged.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from zoneinfo import ZoneInfo
 
 from . import pipeline
 from .config import Settings
-from .faces import FaceDetector
+from .faces import SFACE_MODEL_ID, FaceDetector, FaceEmbedder, FaceEmbedding, NullEmbedder, embed_photo, vector_literal
 from .store import DuplicatePhotoError, IngestStore, StoreError
 
 log = logging.getLogger("worker.ingest")
@@ -64,10 +66,11 @@ def process_file(
     detector: FaceDetector,
     settings: Settings,
     *,
+    embedder: FaceEmbedder | None = None,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Outcome:
     try:
-        return _process(path, credential_id, store, detector, settings, now())
+        return _process(path, credential_id, store, detector, embedder or NullEmbedder(), settings, now())
     except StoreError as exc:
         log.warning("deferred %s: %s", path.name, exc)
         return Outcome.DEFERRED
@@ -76,7 +79,34 @@ def process_file(
         return Outcome.DEFERRED
 
 
-def _process(path: Path, credential_id: str, store: IngestStore, detector: FaceDetector,
+def face_rows(photo_id: str, project_id: str, event_id: str, faces: list[FaceEmbedding]) -> list[dict[str, Any]]:
+    """photo_faces rows without `expires_at`: the database trigger sets it and can only shorten it."""
+    return [{"photo_id": photo_id, "project_id": project_id, "event_id": event_id, "bbox": list(f.bbox),
+             "det_score": round(f.det_score, 4), "embedding": vector_literal(f.vector), "model": SFACE_MODEL_ID}
+            for f in faces]
+
+
+def _embed_or_none(embedder: FaceEmbedder, graded_jpeg: bytes, name: str) -> list[FaceEmbedding] | None:
+    if isinstance(embedder, NullEmbedder):
+        return None   # no model configured: leave embedded_at null so the backfill does the photo once a model exists
+    try:
+        return embed_photo(embedder, graded_jpeg)
+    except Exception as exc:   # an embedding problem must never lose or delay the photo
+        log.warning("faces for %s deferred to the backfill: %s", name, type(exc).__name__)
+        return None
+
+
+def _store_faces(store: IngestStore, row: dict[str, Any], faces: list[FaceEmbedding] | None, at: datetime) -> None:
+    if faces is None:
+        return
+    try:
+        store.insert_faces(face_rows(row["id"], row["project_id"], row["event_id"], faces))
+        store.mark_embedded(row["id"], at)   # also for a photo with no faces, so the backfill never revisits it
+    except StoreError as exc:
+        log.warning("faces for %s deferred to the backfill: %s", row["id"], exc)
+
+
+def _process(path: Path, credential_id: str, store: IngestStore, detector: FaceDetector, embedder: FaceEmbedder,
              settings: Settings, at: datetime) -> Outcome:
     cred = store.get_credential(credential_id)
     if cred is None or cred.revoked_at is not None or not (cred.valid_from <= at < cred.valid_until):
@@ -121,6 +151,7 @@ def _process(path: Path, credential_id: str, store: IngestStore, detector: FaceD
         sharp, faces.blink_score, reject_below=settings.cull_reject_below,
         soft_below=settings.cull_soft_reject_below, blink_threshold=settings.blink_threshold)
     rendered = pipeline.render(img, lut)
+    faces_found = _embed_or_none(embedder, rendered.graded_jpeg, path.name)
 
     photo_id = str(uuid.uuid4())
     graded_path, thumb_path = pipeline.storage_paths(cred.project_id, cred.event_id, photo_id)
@@ -140,6 +171,7 @@ def _process(path: Path, credential_id: str, store: IngestStore, detector: FaceD
             "cull_status": cull,
         }
         store.insert_photo(row)
+        _store_faces(store, row, faces_found, at)
     except DuplicatePhotoError:
         _cleanup(store, uploaded)
         path.unlink(missing_ok=True)
@@ -164,8 +196,10 @@ def _cleanup(store: IngestStore, paths: list[str]) -> None:
 class IngestService:
     """Bounded worker pool plus a sweep that re-queues files a previous run or failure left behind."""
 
-    def __init__(self, store: IngestStore, detector: FaceDetector, settings: Settings) -> None:
+    def __init__(self, store: IngestStore, detector: FaceDetector, settings: Settings,
+                 embedder: FaceEmbedder | None = None) -> None:
         self._store, self._detector, self._settings = store, detector, settings
+        self._embedder: FaceEmbedder = embedder or NullEmbedder()
         self._pool = ThreadPoolExecutor(max_workers=settings.ingest_workers, thread_name_prefix="ingest")
         self._inflight: set[Path] = set()
         self._lock = threading.Lock()
@@ -186,7 +220,7 @@ class IngestService:
 
     def _run(self, path: Path, credential_id: str) -> None:
         try:
-            process_file(path, credential_id, self._store, self._detector, self._settings)
+            process_file(path, credential_id, self._store, self._detector, self._settings, embedder=self._embedder)
         finally:
             with self._lock:
                 self._inflight.discard(path)

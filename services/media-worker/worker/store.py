@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 
 from postgrest.exceptions import APIError
@@ -37,6 +37,30 @@ class Credential:
     revoked_at: datetime | None
 
 
+@dataclass(frozen=True, slots=True)
+class PendingPhoto:
+    """A pro photo whose faces have not been embedded yet."""
+
+    id: str
+    project_id: str
+    event_id: str
+    storage_path_graded: str
+
+
+@dataclass(frozen=True, slots=True)
+class DueItem:
+    """Something past its retention date: the rows to delete and the Storage objects to remove first."""
+
+    kind: str
+    id: str
+    project_id: str
+    bucket: str
+    paths: tuple[str, ...]
+
+
+BIOMETRIC_TAIL = timedelta(days=30)   # mirrors private.biometric_expiry: event end (or start) + 30 days
+
+
 class IngestStore(Protocol):
     def get_credential_by_username(self, username: str) -> Credential | None: ...
     def get_credential(self, credential_id: str) -> Credential | None: ...
@@ -46,6 +70,22 @@ class IngestStore(Protocol):
     def upload(self, path: str, data: bytes, content_type: str) -> None: ...
     def delete_objects(self, paths: list[str]) -> None: ...
     def insert_photo(self, row: dict[str, Any]) -> None: ...
+    def insert_faces(self, rows: list[dict[str, Any]]) -> None: ...
+    def mark_embedded(self, photo_id: str, at: datetime) -> None: ...
+
+
+class BackfillStore(Protocol):
+    def photos_to_embed(self, project_id: str | None, limit: int) -> list[PendingPhoto]: ...
+    def event_biometric_expiry(self, project_id: str | None) -> dict[str, datetime]: ...
+    def download_graded(self, path: str) -> bytes: ...
+    def replace_faces(self, photo_id: str, rows: list[dict[str, Any]]) -> None: ...
+    def mark_embedded(self, photo_id: str, at: datetime) -> None: ...
+
+
+class RetentionStore(Protocol):
+    def retention_due(self, limit: int) -> list[DueItem]: ...
+    def remove_objects(self, bucket: str, paths: list[str]) -> None: ...
+    def retention_mark_purged(self, kind: str, ids: list[str]) -> int: ...
 
 
 _CRED_COLUMNS = "id,project_id,event_id,shooter_name,username,password_hash,lut_id,valid_from,valid_until,revoked_at"
@@ -172,3 +212,84 @@ class SupabaseStore:
                .order("created_at", desc=True).execute())
         rows: list[dict[str, Any]] = res.data  # type: ignore[assignment]
         return rows
+
+    # --- face vectors (Phase 10) ---------------------------------------------------------------------
+    # `expires_at` is never sent: the database trigger sets it (event end + 30 days) and only ever shortens it.
+    def insert_faces(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+        try:
+            self._client().table("photo_faces").insert(rows).execute()
+        except Exception as exc:
+            raise StoreError(f"face insert failed: {getattr(exc, 'code', type(exc).__name__)}") from exc
+
+    def mark_embedded(self, photo_id: str, at: datetime) -> None:
+        try:
+            self._client().table("photos").update({"embedded_at": at.isoformat()}).eq("id", photo_id).execute()
+        except Exception as exc:
+            raise StoreError(f"embedded_at update failed: {type(exc).__name__}") from exc
+
+    def replace_faces(self, photo_id: str, rows: list[dict[str, Any]]) -> None:
+        """Delete-then-insert, so a re-run after a partial failure never leaves two sets of vectors."""
+        try:
+            self._client().table("photo_faces").delete().eq("photo_id", photo_id).execute()
+        except Exception as exc:
+            raise StoreError(f"face cleanup failed: {type(exc).__name__}") from exc
+        self.insert_faces(rows)
+
+    def photos_to_embed(self, project_id: str | None, limit: int) -> list[PendingPhoto]:
+        try:
+            query = (self._client().table("photos").select("id,project_id,event_id,storage_path_graded")
+                     .is_("embedded_at", "null"))
+            if project_id:
+                query = query.eq("project_id", project_id)
+            res = query.order("received_at").limit(limit).execute()
+        except Exception as exc:
+            raise StoreError(f"photo lookup failed: {type(exc).__name__}") from exc
+        rows: list[dict[str, Any]] = res.data  # type: ignore[assignment]
+        return [PendingPhoto(r["id"], r["project_id"], r["event_id"], r["storage_path_graded"]) for r in rows]
+
+    def event_biometric_expiry(self, project_id: str | None) -> dict[str, datetime]:
+        try:
+            query = self._client().table("events").select("id,starts_at,ends_at")
+            if project_id:
+                query = query.eq("project_id", project_id)
+            res = query.execute()
+        except Exception as exc:
+            raise StoreError(f"event lookup failed: {type(exc).__name__}") from exc
+        rows: list[dict[str, Any]] = res.data  # type: ignore[assignment]
+        out: dict[str, datetime] = {}
+        for r in rows:
+            end = _ts(r.get("ends_at")) or _ts(r.get("starts_at"))
+            if end is not None:
+                out[r["id"]] = end + BIOMETRIC_TAIL
+        return out
+
+    def download_graded(self, path: str) -> bytes:
+        try:
+            return bytes(self._client().storage.from_("event-media").download(path))
+        except Exception as exc:
+            raise StoreError(f"download failed: {type(exc).__name__}") from exc
+
+    # --- retention (Phase 10) ----------------------------------------------------------------------------
+    def retention_due(self, limit: int) -> list[DueItem]:
+        try:
+            res = self._client().rpc("retention_due", {"p_limit": limit}).execute()
+        except Exception as exc:
+            raise StoreError(f"retention lookup failed: {type(exc).__name__}") from exc
+        rows: list[dict[str, Any]] = res.data  # type: ignore[assignment]
+        return [DueItem(r["kind"], r["id"], r["project_id"], r["bucket"], tuple(r["paths"])) for r in rows]
+
+    def remove_objects(self, bucket: str, paths: list[str]) -> None:
+        """Storage API remove (never SQL). Removing a path that is already gone is not an error."""
+        try:
+            self._client().storage.from_(bucket).remove(paths)
+        except Exception as exc:
+            raise StoreError(f"storage remove failed: {type(exc).__name__}") from exc
+
+    def retention_mark_purged(self, kind: str, ids: list[str]) -> int:
+        try:
+            res = self._client().rpc("retention_mark_purged", {"p_kind": kind, "p_ids": ids}).execute()
+        except Exception as exc:
+            raise StoreError(f"retention delete failed: {getattr(exc, 'code', type(exc).__name__)}") from exc
+        return int(res.data)  # type: ignore[arg-type]

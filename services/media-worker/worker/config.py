@@ -25,7 +25,11 @@ class Settings:
     ftp_tls_key: Path | None = None
     ingest_root: Path = Path("/data/ingest")
     embed_api_port: int = 8080
+    embed_api_bind: str = "127.0.0.1"   # put a TLS reverse proxy in front before binding anything wider
     embed_api_token: str = ""
+    embed_max_bytes: int = 5 * 1024 * 1024
+    yunet_model_path: Path | None = None
+    sface_model_path: Path | None = None
     max_upload_bytes: int = 40 * 1024 * 1024
     ingest_workers: int = 2
     quarantine_root: Path = Path("/data/quarantine")
@@ -77,6 +81,12 @@ def load_supabase_credentials(env: Mapping[str, str] | None = None) -> tuple[str
     return env["SUPABASE_URL"].rstrip("/"), env["SUPABASE_SERVICE_ROLE_KEY"]
 
 
+def load_model_paths(env: Mapping[str, str] | None = None) -> tuple[Path | None, Path | None]:
+    """(YuNet, SFace) ONNX paths for the CLI backfill, which needs no FTP, TLS or API settings."""
+    env = os.environ if env is None else env
+    return _path(env, "YUNET_MODEL_PATH"), _path(env, "SFACE_MODEL_PATH")
+
+
 def _float(env: Mapping[str, str], key: str, default: float) -> float:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -105,7 +115,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ftp_tls_key=_path(env, "FTP_TLS_KEY"),
         ingest_root=_path(env, "INGEST_ROOT") or Path("/data/ingest"),
         embed_api_port=_int(env, "EMBED_API_PORT", 8080),
+        embed_api_bind=env.get("EMBED_API_BIND") or "127.0.0.1",
         embed_api_token=env.get("EMBED_API_TOKEN", ""),
+        embed_max_bytes=_int(env, "EMBED_MAX_BYTES", 5 * 1024 * 1024),
+        yunet_model_path=_path(env, "YUNET_MODEL_PATH"),
+        sface_model_path=_path(env, "SFACE_MODEL_PATH"),
         max_upload_bytes=_int(env, "MAX_UPLOAD_BYTES", 40 * 1024 * 1024),
         ingest_workers=_int(env, "INGEST_WORKERS", 2),
         quarantine_root=_path(env, "QUARANTINE_ROOT") or Path("/data/quarantine"),
@@ -133,9 +147,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         raise ConfigError(
             "FTP_REQUIRE_TLS=true needs FTP_TLS_CERT and FTP_TLS_KEY "
             "(set FTP_REQUIRE_TLS=false only for cameras without FTPS)")
-    # The embed API arrives in Phase 10; until then the token may be empty, but never a weak one.
+    # An empty token leaves the embed API switched off; a set one must be strong.
     if settings.embed_api_token and len(settings.embed_api_token) < 32:
         raise ConfigError("EMBED_API_TOKEN must be at least 32 characters")
+    if not 1024 <= settings.embed_max_bytes <= 20 * 1024 * 1024:
+        raise ConfigError("EMBED_MAX_BYTES must be between 1 KiB and 20 MiB")
     if settings.ingest_workers < 1:
         raise ConfigError("INGEST_WORKERS must be at least 1")
     if settings.cull_reject_below > settings.cull_soft_reject_below:

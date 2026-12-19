@@ -18,7 +18,7 @@ from pyftpdlib.servers import FTPServer
 
 from .auth import CredentialAuthorizer
 from .config import Settings
-from .faces import FaceDetector
+from .faces import FaceDetector, FaceEmbedder
 from .ingest import IngestService
 from .store import IngestStore
 
@@ -39,8 +39,9 @@ def _capped(base: type, limit: int) -> type:
     return CappedDTPHandler
 
 
-def build_server(settings: Settings, store: IngestStore, detector: FaceDetector) -> tuple[FTPServer, IngestService]:
-    service = IngestService(store, detector, settings)
+def build_server(settings: Settings, store: IngestStore, detector: FaceDetector,
+                 embedder: FaceEmbedder | None = None) -> tuple[FTPServer, IngestService]:
+    service = IngestService(store, detector, settings, embedder)
     tls = settings.ftp_require_tls
     base_handler: type = TLS_FTPHandler if tls else FTPHandler
     base_dtp: type = TLS_DTPHandler if tls else DTPHandler

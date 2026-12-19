@@ -1,7 +1,7 @@
 [project]
 name = "wedding-hq-media-worker"
 version = "0.0.0"
-description = "Camera-to-cloud FTP(S) ingest, culling and LUT grading for Wedding HQ (face embeddings arrive in Phase 10)"
+description = "Camera-to-cloud FTP(S) ingest, culling, LUT grading, Photo Vault face embeddings and retention purge for Wedding HQ"
 requires-python = ">=3.12"
 dependencies = [
   "pyftpdlib>=2.0",
@@ -9,7 +9,8 @@ dependencies = [
   "argon2-cffi>=23.1",
   "pillow>=11.0",
   "numpy>=2.0",
-  "mediapipe>=0.10.21",       # face count + blink only (Apache-2.0 code). No embeddings until Phase 10.
+  "mediapipe>=0.10.21",       # face count + blink only (Apache-2.0 code); its card rules out identity recognition
+  "opencv-contrib-python>=4.10",  # YuNet + SFace (cv2.FaceDetectorYN / FaceRecognizerSF); mediapipe already pins this package
   "supabase>=2.10,<3",         # storage upload options changed shape after 2.x
   "httpx>=0.27",
   "tzdata>=2024.1",           # ZoneInfo on Windows and slim images
@@ -31,7 +32,7 @@ select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106", "S108", "S311", "S321"]  # S321: the tests are FTP clients of our own server
+"tests/*" = ["S105", "S106", "S108", "S311", "S321", "E501"]  # S321: the tests are FTP clients of our own server
 
 [tool.setuptools]
 packages = ["worker"]
