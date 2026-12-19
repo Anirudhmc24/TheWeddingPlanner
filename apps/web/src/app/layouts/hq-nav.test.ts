@@ -31,3 +31,10 @@ describe('HQ navigation', () => {
     expect(shortcutTarget('z', 'p1')).toBeNull();
   });
 });
+
+describe('HQ navigation: privacy', () => {
+  it('has a Privacy item under More that routes through the path contract', () => {
+    expect(shortcutTarget('y', 'p1')).toBe('/hq/p/p1/privacy');
+    expect(HQ_NAV.some((item) => item.id === 'privacy' && item.label === 'Privacy')).toBe(true);
+  });
+});

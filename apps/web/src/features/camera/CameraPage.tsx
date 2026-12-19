@@ -266,6 +266,7 @@ function DraftSheet({
         </button>
       </div>
       <p className="text-center text-sm text-muted">Keeping it uses one frame. Retaking is free.</p>
+      <p className="text-center text-sm text-muted">Your photos are shared with the couple and their event team.</p>
     </div>
   );
 }

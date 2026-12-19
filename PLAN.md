@@ -133,10 +133,13 @@ Why: a guest session needs a personal invite link, so someone not on the list co
 - [x] Follow-up `031_guest_capture_delete_guard.sql` (applied to production 2026-12-19): only internal HQ editors may insert or delete guest capture rows; `client_admin` / `family` keep wall moderation (UPDATE). test:db 1138 checks ✔ · pgTAP `018` written, unrun ⏳
 
 ## Phase 10: Photo Vault (DPDP)
-- [ ] **Face embeddings (moved from Phase 8):** choose a model whose licence allows this use (InsightFace pretrained models are non-commercial research only), add the worker embed stage writing `photo_faces` (`expires_at` is clamped by the 029 trigger) plus a backfill for already-published photos, and `/embed`
-- [ ] Consent screen (versioned notice, separate opt-in, guardian fields for minors), `vault-enroll` (service role; must require an active consent row, which walk-ins cannot create), worker `/embed`, `vault-photos` (signed 900 s), solo/group toggle
-- [ ] Withdraw button, enrollment status RPC, HQ "data requests" panel (staff-initiated withdrawal), purge job verification
+- [x] **Face embeddings (moved from Phase 8):** OpenCV Zoo YuNet + SFace 2021dec (128-d); worker embed stage writes `photo_faces` from the graded JPEG (`expires_at` clamped by the 029 trigger; `photos.embedded_at` is set even for zero faces), `backfill-embeddings` CLI (idempotent, `--dry-run`), and `POST /embed` (bearer token, in memory, exactly one clear face)
+- [x] Consent screen (versioned notice keyed to `app_config.biometric_policy_version`, unticked opt-in, guardian fields for minors), `vault-enroll` (caller runs `vault_enrollment_ticket()`; service role only for the upsert), `vault-photos` (`match_my_photos` as the guest, links signed 900 s), solo/group toggle
+- [x] Withdraw button (confirm sheet), `my_vault_status()`, HQ `/hq/p/:id/privacy` (data requests for internal staff with a typed reason; read-only retention card for everyone), retention purge CLI (`purge-retention`, dry run by default; `app_config.retention_purge_enabled` ships `'false'`)
+- [x] Camera sheet privacy line; TV untouched
 - **Gate:** standard + RLS/RPC: no consent → no matches; withdrawal leaves nothing to match; signed URLs expire.
+- **Gate result:** vitest 578/578 ✔ · test:db ✔ (1289 checks) · worker pytest 143 ✔, ruff ✔, mypy --strict ✔ · typecheck ✔ · build ✔ · `npm run verify` ✔ · `rls-privacy-audit` ✔ · mocked-browser check ✔ (80 checks: guest at 360 px through consent, minor/guardian, walk-in, closed window, stale notice, refusals shown kindly, selfie errors, gallery, solo toggle, full view, confirm-then-delete; HQ owner vs viewer at 1280×800; zero overflow, zero console errors) · migrations 032–034 applied to production ✔ · pgTAP `019` ⏳ (no Docker, 32 assertions written, not run)
+- **Still pending:** Edge Function deploy and the `EMBED_API_URL` / `EMBED_API_TOKEN` secrets, worker deploy and TLS in front of `/embed` (Phase 12) ⏳ · real-face threshold tuning (0.42 default, 0.40 floor) ⏳ · counsel to confirm the YuNet/SFace weights' terms ⏳ · notice is English only ⏳ · pgTAP `011`–`019` ⏳
 
 ## Phase 11: Gifts and wishes
 - [ ] Experiences with chip-in progress (the UPI card and basic wishes were built in Phase 5)

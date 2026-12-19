@@ -20,6 +20,7 @@ export const HQ_SECTIONS = [
   'wall',
   'memories',
   'photos',
+  'privacy',
   'gifts',
   'settings',
 ] as const;

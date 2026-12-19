@@ -33,6 +33,7 @@ const GamesPage = lazy(() => import('@/features/games/GamesPage'));
 const WallPage = lazy(() => import('@/features/wall/WallPage'));
 const PhotosPage = lazy(() => import('@/features/photos/PhotosPage'));
 const MemoriesPage = lazy(() => import('@/features/memories/MemoriesPage'));
+const PrivacyPage = lazy(() => import('@/features/privacy/PrivacyPage'));
 const EventsPage = lazy(() => import('@/features/hq-events/EventsPage'));
 const GuestsPage = lazy(() => import('@/features/hq-guests/GuestsPage'));
 const RsvpBoardPage = lazy(() => import('@/features/hq-guests/RsvpBoardPage'));
@@ -42,6 +43,7 @@ const INVITE_PAGES: Partial<Record<InviteSection, ComponentType>> = {
   home: lazy(() => import('@/features/invite/HomePage')),
   games: lazy(() => import('@/features/invite/GamesPage')),
   camera: lazy(() => import('@/features/camera/CameraPage')),
+  vault: lazy(() => import('@/features/vault/VaultPage')),
   schedule: lazy(() => import('@/features/invite/SchedulePage')),
   rsvp: lazy(() => import('@/features/invite/RsvpPage')),
   travel: lazy(() => import('@/features/invite/TravelPage')),
@@ -96,6 +98,8 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><PhotosPage /></Page>;
     case 'memories':
       return <Page><MemoriesPage /></Page>;
+    case 'privacy':
+      return <Page><PrivacyPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }
@@ -119,6 +123,7 @@ const HQ_PHASE: Record<HqSection, string> = {
   wall: 'Phase 7',
   memories: 'Phase 9b',
   photos: 'Phase 9',
+  privacy: 'Phase 10',
   gifts: 'Phase 11',
   settings: 'Phase 1',
 };

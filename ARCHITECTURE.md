@@ -1,6 +1,6 @@
 # Wedding HQ — Architecture
 
-> Status: Phase 9b (HQ guest memories) and Phase 9 (HQ photo review, on top of the Phase 8 camera-to-cloud FTPS ingest and games, camera, walk-in join, the guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
+> Status: Phase 10 (Photo Vault, built, not deployed), Phase 9b (HQ guest memories) and Phase 9 (HQ photo review, on top of the Phase 8 camera-to-cloud FTPS ingest and games, camera, walk-in join, the guest portal, TV wall, announcements and push). Source of truth for *why* things are shaped the way they are.
 > `CLAUDE.md` holds the rules; `PLAN.md` holds the build order.
 
 ## 1. Product in one paragraph
@@ -200,8 +200,9 @@ on_file_received ─► thread pool
   4 grade           pre-approved .cube 3D LUT (luts.approved_at not null) → graded JPEG + WebP thumb
   5 upload          event-media/{project}/{event}/pro/{photo_id}/graded.jpg|thumb.webp (service role)
   6 insert photos   review_status='pending' → Realtime → /hq/photos (grouped by event, shooter)
-  7 (Phase 10)      face embeddings → photo_faces (expires_at = event end + 30 days, DB trigger). NOT built in Phase 8:
-                    InsightFace pretrained models are non-commercial research only, and embeddings need the consent flow
+  7 embed (Ph. 10)  YuNet + SFace on the graded JPEG, in memory → photo_faces (128-d, model sface-2021dec,
+                    expires_at = event end + 30 days via DB trigger); photos.embedded_at set even when face_count = 0.
+                    Pro photos only; guest captures are never embedded. Failures leave embedded_at null (backfill finishes it)
   8 cleanup         delete local file; originals remain on the camera card
 ```
 
@@ -217,7 +218,7 @@ on_file_received ─► thread pool
 |---|---|
 | Consent must be free, specific, informed, unambiguous, by clear affirmative action (§6) | Vault enrollment is opt-in, behind an unticked checkbox, and separate from RSVP and every other feature. The notice names: purpose (find *your* photos), data (one selfie-derived vector; the selfie is not stored), retention, how to withdraw, and a contact. `biometric_consents.policy_version` records which notice was shown. |
 | Notice in clear language (§5), optionally in Eighth-Schedule languages | Notice copy is versioned in `app_config.biometric_policy_version`. Translations are deferred past Phase 10 (see §12). |
-| Withdrawal as easy as giving consent (§6(4)) | One tap → `withdraw_biometric_consent()`. It deletes the enrollment vector **immediately**, stamps `withdrawn_at`, and writes an audit row. Staff can run the same RPC for a guest who asks over WhatsApp. |
+| Withdrawal as easy as giving consent (§6(4)) | One tap (confirm sheet) → `withdraw_biometric_consent()`. It deletes the enrollment vector **immediately**, stamps `withdrawn_at`, and writes an audit row. Staff can run the same RPC for a guest who asks over WhatsApp. |
 | Children (§9): verifiable guardian consent | `guests.is_minor` (age_group ≠ adult). The consent trigger rejects a minor's consent without `guardian_name` and `guardian_relation`. Guests can't consent for anyone else (RLS: own `guest_id` only). |
 | Purpose limitation and erasure when the purpose is served (§8(7)) | Every biometric row has a non-null `expires_at`: event end (or project end) **+ 30 days**. `purge_expired_biometrics()` runs daily at 03:00 IST via pg_cron and deletes expired `photo_faces` plus any enrollment whose consent was withdrawn or has expired. |
 | Bystanders (people who never enrolled) | `photo_faces` vectors are **anonymous**: no guest link, never returned to any client, and no client privilege on the table. They are compared only against a consenting guest's own enrollment, inside `match_my_photos()`. |
@@ -364,6 +365,12 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
   - **Known gaps (Phase 10 DB).** pgTAP `019_photo_vault.test.sql` (32 assertions) is written and has not run (no Docker). Translations of the notice are deferred beyond Phase 10 (§7 said Phase 10).
 - Before launch, replace the SVG PWA icons with 192/512 PNGs for wider Android install support.
 - The vault status RPC lands as a later migration in its phase (`approve_intake`, `game_leaderboard` and the WhatsApp formatter have shipped).
+- 2026-12-19, Phase 10, worker, Edge Functions and Vault UI (built on the 032 to 034 database layer; not yet deployed):
+  - **Worker.** `faces.py` embeds with `cv2.FaceDetectorYN` and `FaceRecognizerSF` (detector score at least 0.8, faces at least 40 px, L2-normalised); a `NullEmbedder` (no model files) defers rather than marking photos done. `POST /embed` is a stdlib server bound to 127.0.0.1 by default: bearer token compared with `hmac.compare_digest`, JPEG/WebP only, size capped before reading, two at a time (429 `busy`), exactly one clear face (422 `no_face`, `multiple_faces`, `low_quality`), no access log, nothing but the vector in the reply. `backfill-embeddings` is idempotent and marks photos whose biometric window has closed without vectors so they cannot starve the queue. `purge-retention` is a dry run unless `--execute`, checks every path (bucket `event-media`, the project id first, no `.`/`..`), removes bytes through the Storage API in chunks of at most 1000 and only then calls `retention_mark_purged`; a failed remove keeps the rows, and an already-missing object is not an error. A nightly purge thread runs at 03:30 IST and is still gated by `retention_purge_enabled`.
+  - **Edge Functions.** `vault-enroll` runs `vault_enrollment_ticket()` as the caller (so non-guests, walk-ins and guests without consent are refused before the selfie is read), forwards the selfie to `/embed`, maps worker answers to guest-safe codes (the worker's own wording is never passed on), accepts only a 128-number `sface-2021dec` vector, and upserts the enrollment with the service role. `vault-photos` runs `match_my_photos` as the guest and signs only the returned paths for 900 s; similarity scores are dropped. Pure logic sits in `logic.ts` beside each function and is tested from Vitest. Neither function logs.
+  - **Guest UI** (`/invite/:token/vault`, the Photos tab; the five-tab bar is unchanged). Screens: walk-in, closed window, "note updated, refresh" (when the live notice version is not one the app has words for, so a guest never consents to unseen text), consent, selfie, gallery. The selfie is shrunk to at most 1024 px in memory and sent once; nothing goes to storage, IndexedDB or the URL. Database and function codes are turned into sentences; no raw `42501`/`22023`/`P0001` reaches the screen. The gallery refetches two minutes before the 15-minute links lapse and when the page returns to the foreground. Deleting is two taps (button, then confirm). The Camera sheet says photos are shared with the couple and their event team. A bug found by the browser check: the full-photo view sat under the fixed tab bar, hiding Close and save; it now sits above it.
+  - **HQ UI** (`/hq/p/:id/privacy`, More, `g y`). The retention card (anchor, four purge dates, counts, a warning inside 30 days, a purge-off notice, an export link) is shown to every HQ member. The data-requests table and "Withdraw and delete" (typed reason of 3 to 280 characters) are shown to organization roles only, and the list is not even requested for client_admin, family or viewer; the database refuses them too. Polled every 60 s: the biometric tables are not on Realtime, by design. The TV surface is untouched.
+  - **Known gaps (Phase 10 worker and UI).** (1) Not deployed: Edge Functions, the `EMBED_API_URL` / `EMBED_API_TOKEN` secrets, the worker and TLS in front of `/embed` are Phase 12. (2) No real face has been run through YuNet/SFace in this environment; the 0.42 default and 0.40 floor need tuning on real event photos, and an end-to-end check needs the model files. (3) The licence of the ONNX weights themselves (training data) still needs counsel; the repo does not contain them. (4) The notice is English only. (5) pgTAP `019` and `011` to `018` have not run (no Docker). (6) The mocked-browser check does not exercise the real Edge Functions or Storage. (7) A guest cannot yet re-enrol a better selfie without deleting first.
 
 ## 13. Android APK packaging (Capacitor) — planned, "Phase 13"
 
