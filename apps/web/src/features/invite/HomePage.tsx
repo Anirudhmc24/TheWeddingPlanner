@@ -14,11 +14,11 @@ import { Divider } from './ui/Divider';
 import { Status } from './ui/kit';
 import { guestButton, guestButtonQuiet } from './ui/styles';
 
-const TILES: ReadonlyArray<{ section: InviteSection; label: string; detail: string }> = [
-  { section: 'games', label: 'Games', detail: 'Bingo, photo hunts and trivia' },
-  { section: 'travel', label: 'Travel and stay', detail: 'Tell us how you’re coming' },
-  { section: 'menu', label: 'The menu', detail: 'What we’ll eat together' },
-  { section: 'wishes', label: 'Leave a wish', detail: 'A few words for the couple' },
+const TILES: ReadonlyArray<{ section: InviteSection; label: string; detail: string; silk: string }> = [
+  { section: 'games', label: 'Games', detail: 'Bingo, photo hunts and trivia', silk: 'silk-peacock' },
+  { section: 'travel', label: 'Travel and stay', detail: 'Tell us how you’re coming', silk: 'silk-leaf' },
+  { section: 'menu', label: 'The menu', detail: 'What we’ll eat together', silk: 'silk-turmeric' },
+  { section: 'wishes', label: 'Leave a wish', detail: 'A few words for the couple', silk: 'silk-rani' },
 ];
 
 export function HomePage() {
@@ -107,7 +107,7 @@ export function HomePage() {
       <ul className="grid grid-cols-2 gap-3">
         {TILES.map((tile) => (
           <li key={tile.section}>
-            <Link to={paths.invite(token, tile.section)} className="flex h-full min-h-24 flex-col justify-center rounded-card border border-line bg-panel p-4">
+            <Link to={paths.invite(token, tile.section)} className={`silk ${tile.silk} flex h-full min-h-24 flex-col justify-center rounded-card border bg-panel p-4`}>
               <span className="font-display text-lg leading-snug">{tile.label}</span>
               <span className="text-sm leading-snug text-muted">{tile.section === 'games' && gameLive ? 'Live now' : tile.detail}</span>
             </Link>

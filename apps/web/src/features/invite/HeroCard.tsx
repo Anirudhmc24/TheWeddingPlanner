@@ -4,6 +4,7 @@ import { formatDateRange } from '@/lib/dates';
 import { useInvite } from './InviteContext';
 import { countdownTo, splitCouple } from './lib/countdown';
 import type { ScheduledEvent } from './queries';
+import { Lamp, Thoranam } from './ui/Decor';
 
 /**
  * The opening of the invitation: crest, names, date, venue and countdown. It draws from the project
@@ -15,12 +16,19 @@ export function HeroCard({ next }: { next: ScheduledEvent | null | undefined }) 
   const dates = formatDateRange(project.starts_on, project.ends_on);
 
   return (
-    <header className="hero-wash -mx-5 px-5 pt-6">
-      <div className="hero-card border border-line bg-panel px-5 pt-9 pb-6 text-center shadow-card">
-        <div aria-hidden="true" className="mx-auto flex size-20 items-center justify-center rounded-full border border-sindoor p-1">
-          <span className="flex size-full items-center justify-center rounded-full border border-sindoor/60 font-display text-xl">
-            {monogramFor(brand, project.name)}
-          </span>
+    <header className="hero-wash -mx-5 -mt-4 px-5">
+      <div className="-mx-5 mb-1">
+        <Thoranam />
+      </div>
+      <div className="hero-card border border-line bg-panel px-5 pt-9 pb-8 text-center shadow-card">
+        <div aria-hidden="true" className="flex items-center justify-center gap-6">
+          <Lamp />
+          <div className="flex size-20 items-center justify-center rounded-full border-2 border-gold p-1">
+            <span className="flex size-full items-center justify-center rounded-full border border-gold font-display text-xl">
+              {monogramFor(brand, project.name)}
+            </span>
+          </div>
+          <Lamp />
         </div>
         {dates ? <p className="mt-5 text-xs font-semibold tracking-[0.2em] text-muted uppercase">{dates}</p> : null}
         <h1 className="mt-2 font-display text-4xl leading-tight text-balance [overflow-wrap:anywhere]">

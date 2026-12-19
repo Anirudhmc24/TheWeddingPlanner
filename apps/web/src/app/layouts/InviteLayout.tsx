@@ -5,6 +5,7 @@ import { useInvite } from '@/features/invite/InviteContext';
 import { sectionAllowed } from '@/features/invite/lib/join';
 import { sectionFromPathname, tabForSection, tabsFor } from '@/features/invite/lib/tabs';
 import { TabIcon } from '@/features/invite/TabIcons';
+import { Thoranam } from '@/features/invite/ui/Decor';
 import { monogramFor } from '@/lib/brand';
 import { formatDateRange } from '@/lib/dates';
 import { paths } from '../paths';
@@ -34,8 +35,11 @@ export function InviteLayout() {
 
       {/* Home opens with the hero card, which carries the names; other pages keep a short masthead. */}
       {section === 'home' ? null : (
-        <header className="px-6 pt-6 pb-2 text-center">
-          <div aria-hidden="true" className="mx-auto flex size-12 items-center justify-center rounded-full border border-sindoor">
+        <header className="px-6 pb-2 text-center">
+          <div className="-mx-6 mb-3">
+            <Thoranam />
+          </div>
+          <div aria-hidden="true" className="mx-auto flex size-12 items-center justify-center rounded-full border-2 border-gold text-accent">
             <span className="font-display text-sm">{monogramFor(brand, project.name)}</span>
           </div>
           <h1 className="mt-2 font-display text-xl leading-tight text-balance [overflow-wrap:anywhere]">{names}</h1>
@@ -49,7 +53,7 @@ export function InviteLayout() {
 
       <nav
         aria-label="Invitation"
-        className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t border-line bg-panel/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
+        className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-lg border-t-2 border-gold bg-panel/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md"
       >
         <ul className={`grid ${walkIn ? 'grid-cols-3' : 'grid-cols-5'}`}>
           {tabs.map((tab) => {

@@ -26,6 +26,10 @@
   --color-sindoor: var(--wh-sindoor);
   --color-instax-paper: var(--wh-instax-paper);
   --color-instax-ink: var(--wh-instax-ink);
+  --color-gold: var(--wh-gold);
+  --color-leaf: var(--wh-leaf);
+  --color-marigold: var(--wh-marigold);
+  --color-turmeric: var(--wh-turmeric);
   --color-bride: var(--wh-bride);
   --color-groom: var(--wh-groom);
   --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -80,13 +84,17 @@
 }
 
 [data-theme="invite"] {
-  --wh-bg: #fffaf3;
-  --wh-panel: var(--wh-surface);
+  /* Kanjeevaram silk: kumkum maroon and temple gold on ivory, with marigold, turmeric, peacock and leaf. */
+  --wh-bg: #fdf2dc;
+  --wh-panel: #fffaf0;
   --wh-fg: var(--wh-ink);
-  --wh-line: var(--wh-border);
-  --wh-accent: #c97a1d;
-  /* Dark ink on marigold: 5.17:1 (WCAG AA needs 4.5:1). Ivory on this marigold was 3.22:1. */
-  --wh-accent-fg: #2a1604;
+  --wh-line: #e6c88f;
+  --wh-accent: #8e1242;
+  --wh-accent-fg: #fff6e3;
+  --wh-gold: #b98a22;
+  --wh-leaf: #1f6b3a;
+  --wh-marigold: #ee7d11;
+  --wh-turmeric: #f7bd23;
   --wh-ok: var(--wh-forest);
   --wh-warn: #c97a1d;
   /* Sindoor: the single ceremonial accent (monogram seal, active tab marker). */
@@ -222,29 +230,75 @@ body {
   }
 }
 
-/* Guest column: paper grain (an inline SVG, so nothing is fetched). */
+/* Guest column: a faint pulli (kolam dot) grid over paper grain (inline, so nothing is fetched). */
 .invite-paper {
   background-color: var(--wh-bg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .14  0 0 0 0 .1  0 0 0 0 .07  0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 24px 24px, 160px 160px;
+  background-image: radial-gradient(color-mix(in srgb, var(--wh-gold) 30%, transparent) 1px, transparent 1.5px), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .14  0 0 0 0 .1  0 0 0 0 .07  0 0 0 .06 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 /* The warm light behind the invitation's opening. */
 .hero-wash {
-  background: radial-gradient(120% 75% at 50% 0%, color-mix(in srgb, var(--wh-accent) 16%, transparent), transparent 70%);
+  background: radial-gradient(120% 75% at 50% 0%, color-mix(in srgb, var(--wh-marigold) 30%, transparent), transparent 72%);
 }
 
-/* Double rule with an arched head, as on a printed card. */
+/*
+ * The invitation itself: a maroon silk card with an arched mantapa head, a gold thread inside its edge and a
+ * saree temple border at the foot. It remaps the semantic variables, so everything inside follows.
+ */
 .hero-card {
+  --wh-bg: #560720;
+  --wh-panel: #740c30;
+  --wh-fg: #fff3d6;
+  --wh-muted: #f3d69c;
+  --wh-line: color-mix(in srgb, #e9b949 55%, transparent);
+  --wh-gold: #e9b949;
+  --wh-sindoor: #ffc53d;
   position: relative;
+  overflow: hidden;
+  color: var(--wh-fg);
+  border-color: var(--wh-gold);
+  border-width: 2px;
+  background-image: radial-gradient(90% 60% at 50% 20%, color-mix(in srgb, var(--wh-marigold) 26%, transparent), transparent 75%);
   border-radius: 50% 50% var(--wh-radius) var(--wh-radius) / 5.5rem 5.5rem var(--wh-radius) var(--wh-radius);
 }
 .hero-card::before {
   content: "";
   position: absolute;
-  inset: 0.4rem;
+  inset: 0.4rem 0.4rem 1.25rem;
   border: 1px solid var(--wh-line);
   border-radius: inherit;
   pointer-events: none;
+}
+.hero-card::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.875rem;
+  background: conic-gradient(from 150deg at 50% 0, var(--wh-gold) 60deg, transparent 0) 0 0 / 1rem 100%;
+  transform: scaleY(-1);
+}
+
+/* Home tiles, each a different silk. */
+.silk {
+  color: var(--wh-fg);
+  border-color: color-mix(in srgb, var(--wh-turmeric) 70%, transparent);
+  --wh-fg: #fff8e8;
+  --wh-muted: #fff0cf;
+}
+.silk-peacock {
+  --wh-panel: #0b5a66;
+}
+.silk-leaf {
+  --wh-panel: #1d5c33;
+}
+.silk-rani {
+  --wh-panel: #a3155a;
+}
+.silk-turmeric {
+  --wh-panel: var(--wh-turmeric);
+  --wh-fg: #3b1204;
+  --wh-muted: #4e2106;
 }
 
 .skeleton {
