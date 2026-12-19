@@ -35,7 +35,8 @@ install -o root -g root -m 0644 "$CRT" "$DEST/fullchain.pem.new"
 install -o "$WORKER_UID" -g "$WORKER_UID" -m 0600 "$KEY" "$DEST/privkey.pem.new"   # private key: the worker's UID only
 mv -f "$DEST/fullchain.pem.new" "$DEST/fullchain.pem"
 mv -f "$DEST/privkey.pem.new" "$DEST/privkey.pem"
-printf '%s' "$new_hash" > "$DEST/.sha256"
-
+# Restart first and record the hash only afterwards: if the restart fails, the next run sees a changed hash and retries,
+# instead of leaving the worker on the old certificate until it expires.
 docker compose -f "$COMPOSE_FILE" restart worker
+printf '%s' "$new_hash" > "$DEST/.sha256"
 echo "certsync: certificate for $WORKER_HOSTNAME changed; worker restarted"
