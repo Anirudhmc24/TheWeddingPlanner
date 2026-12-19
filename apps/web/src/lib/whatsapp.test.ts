@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { broadcastMessage, invitationMessage, reminderMessage, whatsappLink, type PersonalMessage } from './whatsapp';
+import { broadcastMessage, invitationMessage, reminderMessage, thankYouMessage, whatsappLink, type PersonalMessage } from './whatsapp';
 
 const base: PersonalMessage = {
   language: 'en',
@@ -76,5 +76,23 @@ describe('whatsappLink', () => {
   });
   it('encodes newlines, ampersands and hashes so the message survives', () => {
     expect(whatsappLink(null, 'A & B\n#us')).toBe('https://wa.me/?text=A%20%26%20B%0A%23us');
+  });
+});
+
+describe('thankYouMessage', () => {
+  it('thanks the giver by name and signs off with the hosts', () => {
+    const text = thankYouMessage({ language: 'en', giverName: 'Anand', hosts: 'Chandana & Aniruddh' });
+    expect(text).toContain('Dear Anand,');
+    expect(text).toContain('With love,\nChandana & Aniruddh');
+  });
+
+  it('has a Hinglish version', () => {
+    expect(thankYouMessage({ language: 'hinglish', giverName: 'Anand', hosts: 'C & A' })).toContain('Namaste Anand');
+  });
+
+  it('never mentions an amount, a rupee sign or a payment', () => {
+    for (const language of ['en', 'hinglish'] as const) {
+      expect(thankYouMessage({ language, giverName: 'Anand', hosts: 'C & A' })).not.toMatch(/₹|rs\.?\s?\d|\d{3}|payment|paid/i);
+    }
   });
 });

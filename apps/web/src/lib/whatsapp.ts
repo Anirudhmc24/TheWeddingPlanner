@@ -85,6 +85,22 @@ export function reminderMessage(m: PersonalMessage): string {
   ]);
 }
 
+/** A thank-you for a gift. It never names an amount, so it is safe to paste into any chat. */
+export function thankYouMessage(input: { language: MessageLanguage; giverName: string; hosts: string }): string {
+  if (input.language === 'hinglish') {
+    return compose([
+      `Namaste ${input.giverName} 🙏`,
+      'Aapke pyaar aur ashirwad ke liye dil se shukriya. Aapka saath hamare liye bahut khaas tha.',
+      `Pyaar ke saath,\n${input.hosts}`,
+    ]);
+  }
+  return compose([
+    `Dear ${input.giverName},`,
+    'Thank you from the bottom of our hearts for your blessings and for celebrating with us. It meant the world to us.',
+    `With love,\n${input.hosts}`,
+  ]);
+}
+
 /** For broadcast lists and family groups, so it never carries a personal invite link. */
 export function broadcastMessage(input: { title: string; body: string | null; eventName: string | null }): string {
   return compose([`*${input.title.trim()}*`, input.eventName ? `_${input.eventName}_` : null, input.body?.trim() || null]);

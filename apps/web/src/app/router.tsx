@@ -14,6 +14,7 @@ import { HQ_SECTIONS, INVITE_SECTIONS, type HqSection, type InviteSection } from
 import { RouteShell } from './RouteShell';
 
 const SettingsPage = lazy(() => import('@/features/projects/SettingsPage'));
+const HqGiftsPage = lazy(() => import('@/features/gifts/GiftsPage'));
 const VendorDirectoryPage = lazy(() => import('@/features/vendors/VendorDirectoryPage'));
 const VendorDetailPage = lazy(() => import('@/features/vendors/VendorDetailPage'));
 const ProjectVendorsPage = lazy(() => import('@/features/vendors/ProjectVendorsPage'));
@@ -100,6 +101,8 @@ function sectionElement(section: HqSection): ReactNode {
       return <Page><MemoriesPage /></Page>;
     case 'privacy':
       return <Page><PrivacyPage /></Page>;
+    case 'gifts':
+      return <Page><HqGiftsPage /></Page>;
     default:
       return <RouteShell title={section} phase={HQ_PHASE[section]} />;
   }
