@@ -160,6 +160,11 @@ Why: a guest session needs a personal invite link, so someone not on the list co
 - [x] Deploy artifacts written, **not run (no Docker here)**: `services/media-worker/deploy/` (compose with `expose:` 8080, Caddyfile, cert-sync, systemd timer, `RUNBOOK.md`); worker and Edge Functions accept the new named keys (`SUPABASE_SECRET_KEY`; `_shared/keys.ts`) with legacy fallback
 - [x] Key rotation Pauses 1-4 done (owner-run, 2026-12-19): new keys live, legacy `anon`/`service_role` deactivated, `push-send` and `intake-extract` redeployed, legacy HS256 JWT secret **revoked** (kept, not deleted). Pending manual confirmation: JWT expiry value, 600 rate-limit rows, `edge_functions` key, Auth Hooks and legacy last-used snapshot, test-row cleanup, first `anonymise-expired-pledges` run
 - [ ] **Not started (VPS-dependent):** `vault-enroll` / `vault-photos` deploy and `EMBED_*` secrets, worker on the VPS, the live checks in `RUNBOOK.md` section 6. `retention_purge_enabled` stays `'false'`.
+- [x] UI polish (2026-12-20): design tokens, self-hosted fonts, guest stationery layout, five-area HQ shell. Mocked Lighthouse 12: HQ login 96 / 100 / 100 / 63, invite 89 / 100 / 100 / 63 (CLS 0).
+- [ ] Minor follow-up: the new page header and KPI strip are on Overview, Guests, Vendors and Tasks only; the other HQ pages keep their old headers.
+- [ ] Minor follow-up: designed empty states are on Overview, Guests and Vendors only.
+- [ ] Minor follow-up: couple photo on the invite hero. `brand_config` has no field for it; decide the storage path first.
+- [ ] Minor follow-up: invite LCP (3.3 s) is the install banner's text; improving it means changing when or where the banner shows.
 - **Gate:** all of the above green on production URLs.
 
 ## Phase 13 — Android APK Packaging (Capacitor 9)

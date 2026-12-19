@@ -5,9 +5,10 @@ import { updateStore } from './update-store';
  * Toast for "new version" / "ready offline". Themed by whichever layout root it
  * sits in; the caller supplies position classes so it clears that layout's chrome.
  */
-export function UpdatePrompt({ className }: { className: string }) {
+export function UpdatePrompt({ className, offlineNote = true }: { className: string; offlineNote?: boolean }) {
   const { needRefresh, offlineReady } = useSyncExternalStore(updateStore.subscribe, updateStore.getSnapshot);
-  if (!needRefresh && !offlineReady) return null;
+  // "Ready offline" needs no action, so a surface with no room for it can leave it out.
+  if (!needRefresh && !(offlineReady && offlineNote)) return null;
 
   return (
     <div

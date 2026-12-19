@@ -29,7 +29,8 @@ export function InviteLayout() {
     <LiveAnnouncementsProvider projectId={project.id}>
     <div className="min-h-dvh">
       <AnnouncementSlot />
-      <InstallBanner />
+      {/* Home places its own, below the opening card, so a late banner never pushes the hero down. */}
+      {section === 'home' ? null : <InstallBanner />}
 
       {/* Home opens with the hero card, which carries the names; other pages keep a short masthead. */}
       {section === 'home' ? null : (

@@ -19,7 +19,7 @@ export function InviteRoot() {
       <div className="invite-paper mx-auto min-h-dvh max-w-lg sm:border-x sm:border-line">
         <Outlet />
       </div>
-      <UpdatePrompt className="inset-x-4 top-3 justify-between sm:mx-auto sm:max-w-md" />
+      <UpdatePrompt offlineNote={false} className="inset-x-4 bottom-24 justify-between sm:mx-auto sm:max-w-md" />
     </div>
   );
 }

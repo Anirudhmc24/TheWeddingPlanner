@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { paths, type InviteSection } from '@/app/paths';
 import { useAsync } from '@/lib/useAsync';
 import { HeroCard } from './HeroCard';
+import { InstallBanner } from './InstallBanner';
 import { useInvite } from './InviteContext';
 import { AnnouncementFeed } from './LiveAnnouncements';
 import { PushCard } from './PushCard';
@@ -38,6 +39,7 @@ export function HomePage() {
       <div className="space-y-6">
         <HeroCard next={undefined} />
         <Status error={error} loading={loading} onRetry={reload} />
+        {error ? <InstallBanner /> : null}
       </div>
     );
   }
@@ -78,6 +80,11 @@ export function HomePage() {
               : 'Thank you, we have your replies.'}
           </p>
         ) : null}
+      </div>
+
+      {/* The banner brings its own side padding, so it cancels the page's. */}
+      <div className="-mx-5 empty:hidden">
+        <InstallBanner />
       </div>
 
       {upcoming.length > 0 ? (
