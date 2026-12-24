@@ -40,3 +40,29 @@ export async function declineAccessRequest(requestId: string): Promise<void> {
   const { error } = await getSupabase('hq').rpc('decide_access_request', { p_request: requestId, p_approve: false });
   if (error) throw error;
 }
+
+export interface TeamMember {
+  userId: string;
+  email: string;
+  scope: AccessScope;
+  role: string;
+  isYou: boolean;
+}
+
+/** Everyone on the team, with their email. Owner only: anyone else is refused by the database. */
+export async function listTeamMembers(): Promise<TeamMember[]> {
+  const { data, error } = await getSupabase('hq').rpc('list_team_members');
+  if (error) throw error;
+  return data.map((m) => ({
+    userId: m.user_id,
+    email: m.email,
+    scope: m.scope === 'org' ? 'org' : 'project',
+    role: m.role,
+    isYou: m.is_you,
+  }));
+}
+
+export async function removeTeamMember(userId: string): Promise<void> {
+  const { error } = await getSupabase('hq').rpc('remove_team_member', { p_user: userId });
+  if (error) throw error;
+}

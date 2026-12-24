@@ -22,3 +22,21 @@ export const ACCESS_ROLE_CHOICES: readonly AccessRoleChoice[] = [
 export function roleChoice(value: string): AccessRoleChoice | null {
   return ACCESS_ROLE_CHOICES.find((choice) => choice.value === value) ?? null;
 }
+
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  owner: 'Owner',
+  planner: 'Planner',
+  staff: 'Staff',
+  client_admin: 'Couple or client admin',
+  family: 'Family helper',
+  viewer: 'Viewer',
+};
+
+export function roleWords(role: string): string {
+  return ROLE_WORDS[role] ?? role;
+}
+
+/** Owners can't be removed from the screen, and nobody can remove themselves. The database enforces both. */
+export function canRemove(member: { role: string; isYou: boolean }): boolean {
+  return member.role !== 'owner' && !member.isYou;
+}

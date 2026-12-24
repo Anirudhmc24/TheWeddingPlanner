@@ -62,4 +62,40 @@ test.describe('team access requests (mocked Supabase, strict network guard)', ()
     await expect(page.getByText(/People asking to join/)).toHaveCount(0);
     expect(db.reads.has('access_requests')).toBe(false);
   });
+
+  test('the owner sees the team by email and removes someone after confirming', async ({ page, api }) => {
+    const db = hqDb(OWNER, { org: 'owner', project: null });
+    const team = [
+      { user_id: OWNER.id, email: OWNER.email, scope: 'org', role: 'owner', is_you: true },
+      { user_id: 'u-staff', email: 'staff@example.test', scope: 'org', role: 'staff', is_you: false },
+      { user_id: 'u-viewer', email: 'viewer@example.test', scope: 'project', role: 'viewer', is_you: false },
+    ];
+    let removed: string | null = null;
+    db.rpc['list_team_members'] = () => team.filter((m) => m.user_id !== removed);
+    db.rpc['remove_team_member'] = (args) => {
+      removed = String(args['p_user']);
+      return null;
+    };
+    installMock(api, db, OWNER);
+    await seedSession(page, 'hq', OWNER);
+
+    await page.goto(`/hq/p/${PROJECT}/settings`);
+    await expect(page.getByText('staff@example.test')).toBeVisible();
+    await expect(page.getByText('Viewer', { exact: true })).toBeVisible();
+    // Neither the owner row nor your own row offers Remove.
+    await expect(page.getByRole('button', { name: `Remove ${OWNER.email}` })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(2);
+
+    await page.getByRole('button', { name: 'Remove staff@example.test' }).click();
+    expect(removed).toBeNull();                       // one click only asks
+    await expect(page.getByText('They lose access straight away.').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Keep' }).click();
+    expect(removed).toBeNull();
+
+    await page.getByRole('button', { name: 'Remove staff@example.test' }).click();
+    await page.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(page.getByText('staff@example.test was removed.')).toBeVisible();
+    expect(removed).toBe('u-staff');
+    await expect(page.getByText('staff@example.test', { exact: true })).toHaveCount(0);
+  });
 });

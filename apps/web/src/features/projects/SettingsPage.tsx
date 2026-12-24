@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { hqButtonPrimary, hqInput } from '@/app/ui/styles';
 import { BRAND_LIMITS, parseBrandConfig, type BrandConfig } from '@/lib/brand';
 import { AccessRequests } from '@/features/team/AccessRequests';
+import { TeamMembers } from '@/features/team/TeamMembers';
 import { useHqProject } from './HqProjectContext';
 import { toSettingsPatch, validateSettings, type SettingsForm } from './lib/settings';
 import { listProjectMembers, updateProjectSettings, type ProjectMembers } from './queries';
@@ -209,55 +210,59 @@ export function SettingsPage() {
 
       {role.role === 'owner' ? <AccessRequests orgId={orgId} /> : null}
 
-      <Section title="Members">
-        {membersError ? (
-          <p role="alert" className="text-danger">
-            {membersError}
-          </p>
-        ) : !members ? (
-          <p className="text-muted">Loading…</p>
-        ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-muted">
-                <th className="py-1 pr-3 font-normal">Member</th>
-                <th className="py-1 pr-3 font-normal">Scope</th>
-                <th className="py-1 font-normal">Role</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.orgMembers.map((m) => (
-                <tr key={`org-${m.user_id}`} className="border-t border-line">
-                  <td className="py-1 pr-3">
-                    <code>{m.user_id.slice(0, 8)}</code>
-                    {m.user_id === userId ? <span className="ml-2 text-accent">You</span> : null}
-                  </td>
-                  <td className="py-1 pr-3 text-muted">Organization</td>
-                  <td className="py-1 capitalize">{m.role}</td>
+      {role.role === 'owner' ? (
+        <TeamMembers />
+      ) : (
+        <Section title="Members">
+          {membersError ? (
+            <p role="alert" className="text-danger">
+              {membersError}
+            </p>
+          ) : !members ? (
+            <p className="text-muted">Loading…</p>
+          ) : (
+            <table className="w-full">
+              <thead>
+                <tr className="text-left text-muted">
+                  <th className="py-1 pr-3 font-normal">Member</th>
+                  <th className="py-1 pr-3 font-normal">Scope</th>
+                  <th className="py-1 font-normal">Role</th>
                 </tr>
-              ))}
-              {members.projectMembers.map((m) => (
-                <tr key={`project-${m.user_id}`} className="border-t border-line">
-                  <td className="py-1 pr-3">
-                    <code>{m.user_id.slice(0, 8)}</code>
-                    {m.user_id === userId ? <span className="ml-2 text-accent">You</span> : null}
-                  </td>
-                  <td className="py-1 pr-3 text-muted">Project</td>
-                  <td className="py-1">{m.role.replace('_', ' ')}</td>
-                </tr>
-              ))}
-              {members.orgMembers.length === 0 && members.projectMembers.length === 0 ? (
-                <tr>
-                  <td colSpan={3} className="py-1 text-muted">
-                    No members visible to your role.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        )}
-        <p className="mt-2 text-muted">Names appear once members get a visible profile (planned).</p>
-      </Section>
+              </thead>
+              <tbody>
+                {members.orgMembers.map((m) => (
+                  <tr key={`org-${m.user_id}`} className="border-t border-line">
+                    <td className="py-1 pr-3">
+                      <code>{m.user_id.slice(0, 8)}</code>
+                      {m.user_id === userId ? <span className="ml-2 text-accent">You</span> : null}
+                    </td>
+                    <td className="py-1 pr-3 text-muted">Organization</td>
+                    <td className="py-1 capitalize">{m.role}</td>
+                  </tr>
+                ))}
+                {members.projectMembers.map((m) => (
+                  <tr key={`project-${m.user_id}`} className="border-t border-line">
+                    <td className="py-1 pr-3">
+                      <code>{m.user_id.slice(0, 8)}</code>
+                      {m.user_id === userId ? <span className="ml-2 text-accent">You</span> : null}
+                    </td>
+                    <td className="py-1 pr-3 text-muted">Project</td>
+                    <td className="py-1">{m.role.replace('_', ' ')}</td>
+                  </tr>
+                ))}
+                {members.orgMembers.length === 0 && members.projectMembers.length === 0 ? (
+                  <tr>
+                    <td colSpan={3} className="py-1 text-muted">
+                      No members visible to your role.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          )}
+          <p className="mt-2 text-muted">Names appear once members get a visible profile (planned).</p>
+        </Section>
+      )}
     </div>
   );
 }

@@ -3357,5 +3357,55 @@ ok(pledgesBefore === 0, 'no gift pledge existed before Phase 11 fixtures');
   ok(loose.length === 0, '039: both functions pin search_path to empty');
 }
 
+// Team screen (040): the owner lists and removes members; nobody else, and never an owner or yourself
+{
+  const M_STAFF = '10000000-0000-4000-8000-0000000000c1';
+  const M_VIEW = '10000000-0000-4000-8000-0000000000c2';
+  const M_OWNER2 = '10000000-0000-4000-8000-0000000000c3';
+  const M_NONE = '10000000-0000-4000-8000-0000000000c4';
+  await db.query(`insert into auth.users (id, email) values ($1, 'staff40@example.com'), ($2, 'viewer40@example.com'), ($3, 'owner40@example.com'), ($4, 'nobody40@example.com')`, [M_STAFF, M_VIEW, M_OWNER2, M_NONE]);
+  await db.query(`insert into organization_members (org_id, user_id, role) values ($1, $2, 'staff'), ($1, $3, 'owner')`, [ORG, M_STAFF, M_OWNER2]);
+  await db.query(`insert into project_members (project_id, user_id, role) values ($1, $2, 'viewer')`, [P, M_VIEW]);
+  await db.query(`insert into access_requests (org_id, user_id, email, status, decided_by, decided_at, decided_role) values ($1, $2, 'staff40@example.com', 'approved', $3, now(), 'staff')`, [ORG, M_STAFF, OWNER]);
+
+  const list = `select * from public.list_team_members()`;
+  const remove = `select public.remove_team_member($1)`;
+
+  await as(OWNER, false, async () => {
+    const rows = (await db.query(list)).rows;
+    ok(rows.some((r) => r.email === 'staff40@example.com' && r.scope === 'org' && r.role === 'staff'), '040: the owner sees org members with their email and role');
+    ok(rows.some((r) => r.email === 'viewer40@example.com' && r.scope === 'project' && r.role === 'viewer'), '040: the owner sees project members too');
+    ok(rows.filter((r) => r.is_you).length === 1 && rows.find((r) => r.is_you).user_id === OWNER, '040: exactly one row is marked as the caller');
+  });
+  for (const [who, uid, anon] of [['planner', PLANNER, false], ['staff', STAFF, false], ['client admin', CLIENT, false], ['anonymous "owner"', ROGUE, true], ['anonymous guest', STRANGER, true]]) {
+    await as(uid, anon, async () => {
+      ok(await failsWith('42501', list), `040: ${who} cannot list the team`);
+      ok(await failsWith('42501', remove, [M_STAFF]), `040: ${who} cannot remove anyone`);
+    });
+  }
+  ok(await count(`select count(*) n from organization_members where user_id = $1`, [M_STAFF]) === 1, '040: refused removals changed nothing');
+
+  await as(OWNER, false, async () => {
+    ok(await failsWith('22023', remove, [OWNER]), '040: the owner cannot remove themselves');
+    ok(await failsWith('22023', remove, [M_OWNER2]), '040: another owner cannot be removed');
+    ok(await failsWith('22023', remove, [M_NONE]), '040: removing someone who is not on the team is refused');
+    await db.query(remove, [M_STAFF]);
+    await db.query(remove, [M_VIEW]);
+  });
+  ok(await count(`select count(*) n from organization_members where user_id = $1`, [M_STAFF]) === 0, '040: removal ends an org membership');
+  ok(await count(`select count(*) n from project_members where user_id = $1`, [M_VIEW]) === 0, '040: removal ends a project membership');
+  ok(await count(`select count(*) n from access_requests where user_id = $1`, [M_STAFF]) === 0, '040: removal clears the old request, so asking again starts fresh');
+  ok(await count(`select count(*) n from organization_members where user_id = $1 and role = 'owner'`, [M_OWNER2]) === 1, '040: the other owner is untouched');
+  await as(M_STAFF, false, async () => {
+    ok(await count(`select count(*) n from quotations`) === 0, '040: a removed person reads nothing');
+    ok((await db.query(`select public.request_access() s`)).rows[0].s === 'pending', '040: a removed person who asks again is pending, not approved');
+  });
+  const hyg = (await db.query(`select has_function_privilege('anon', 'public.list_team_members()', 'execute') a, has_function_privilege('anon', 'public.remove_team_member(uuid)', 'execute') b`)).rows[0];
+  ok(!hyg.a && !hyg.b, '040: anon cannot run either function');
+  const loose = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('list_team_members', 'remove_team_member') and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(loose.length === 0, '040: both functions pin search_path to empty');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

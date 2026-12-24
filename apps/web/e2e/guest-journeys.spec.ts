@@ -47,8 +47,8 @@ test.describe('guest journey on a phone (mocked Supabase, strict network guard)'
     expect(db.log).not.toContain('FUNCTION vault-enroll');
     await page.getByRole('checkbox').check();
     await page.getByRole('button', { name: 'Continue' }).click();
-    expect(db.log).toContain('POST biometric_consents');
-    expect(state.consented).toBe(true);
+    await expect.poll(() => db.log).toContain('POST biometric_consents');
+    await expect.poll(() => state.consented).toBe(true);
 
     // 5. One selfie, which goes to vault-enroll and is shown the matching photos.
     await expect(page.getByRole('heading', { name: 'One quick selfie' })).toBeVisible();

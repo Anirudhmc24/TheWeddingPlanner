@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCESS_ROLE_CHOICES, roleChoice } from './roles';
+import { ACCESS_ROLE_CHOICES, canRemove, roleChoice, roleWords } from './roles';
 
 describe('access role choices', () => {
   it('never offers owner', () => {
@@ -21,5 +21,18 @@ describe('access role choices', () => {
     expect(roleChoice('org:staff')?.label).toBe('Staff');
     expect(roleChoice('org:owner')).toBeNull();
     expect(roleChoice('')).toBeNull();
+  });
+});
+
+describe('team member helpers', () => {
+  it('names roles in plain words', () => {
+    expect(roleWords('client_admin')).toBe('Couple or client admin');
+    expect(roleWords('something_new')).toBe('something_new');
+  });
+
+  it('never offers to remove an owner or yourself', () => {
+    expect(canRemove({ role: 'owner', isYou: false })).toBe(false);
+    expect(canRemove({ role: 'staff', isYou: true })).toBe(false);
+    expect(canRemove({ role: 'staff', isYou: false })).toBe(true);
   });
 });

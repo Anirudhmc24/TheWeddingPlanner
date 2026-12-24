@@ -3593,6 +3593,16 @@ export type Database = {
         Args: { p_code: string; p_first: string; p_initial: string }
         Returns: string
       }
+      list_team_members: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          email: string
+          is_you: boolean
+          role: string
+          scope: string
+          user_id: string
+        }[]
+      }
       match_my_photos: {
         Args: { p_limit?: number; p_solo_only?: boolean; p_threshold?: number }
         Returns: {
@@ -3696,6 +3706,7 @@ export type Database = {
         Args: { p_intake: string; p_reason?: string }
         Returns: undefined
       }
+      remove_team_member: { Args: { p_user: string }; Returns: undefined }
       request_access: { Args: Record<PropertyKey, never>; Returns: string }
       retention_due: {
         Args: { p_limit?: number }
