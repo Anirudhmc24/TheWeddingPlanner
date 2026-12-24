@@ -405,6 +405,8 @@ Production database: Supabase project `fjontfqusdhfksboiglb` (**ap-south-1, Mumb
 
 **Team screen (2026-12-24, migration 040).** The owner sees everyone on the team by email (`list_team_members()`, because HQ cannot read `auth.users`) and can remove a member (`remove_team_member()`), which also clears their access request so asking again starts fresh. It refuses to remove yourself or an owner, so the wedding always has one. Owner-only definer functions, `search_path = ''`. Applied to production 2026-12-24.
 
+**HQ on a phone (2026-12-24).** Below 768px the five HQ areas become a fixed bottom bar (short names: Home, Guests, Media, Money, Tasks; full names stay for screen readers), the base size rises from 13px to 15px, and on touch screens buttons, selects and inputs are at least 40px tall. The page tabs fade at their edge to show they scroll, and the open one is scrolled into view. Desktop is unchanged.
+
 **Ease of use (2026-12-20).** HQ Overview opens with a ranked "What to do next" list (`features/overview/lib/next-steps.ts`); intake is checked for internal roles only, and no cost table is read. Guest Home shows its shortcuts above the schedule, pages without a tab link back to Home, and each new guest page starts at the top.
 
 **South Indian invitation look (2026-12-20).** The guest theme moved to silk colours (maroon accent, gold, marigold, turmeric, peacock and leaf), with a mango-leaf thoranam, kuthu vilakku lamps, a temple border and kolam dividers, all inline SVG or CSS so nothing new is fetched. No religious text or script was added; that is the family's call.

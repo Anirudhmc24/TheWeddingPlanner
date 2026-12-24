@@ -51,16 +51,18 @@ export function shortcutTarget(key: string, projectId: string): string | null {
 export interface HqArea {
   id: 'overview' | 'guests' | 'media' | 'money' | 'intake';
   label: string;
+  /** One short word for the phone's bottom bar. */
+  short: string;
   /** Item ids shown as this area's tabs; the area itself links to the first. */
   items: readonly string[];
 }
 
 export const HQ_AREAS: readonly HqArea[] = [
-  { id: 'overview', label: 'Overview', items: ['overview', 'settings'] },
-  { id: 'guests', label: 'Guests', items: ['guests', 'rsvp', 'events', 'announcements', 'privacy'] },
-  { id: 'media', label: 'Media & Wall', items: ['photos', 'memories', 'wall', 'games'] },
-  { id: 'money', label: 'Money & Gifts', items: ['budget', 'quotes', 'payments', 'vendors', 'gifts'] },
-  { id: 'intake', label: 'Intake & Tasks', items: ['intake', 'tasks', 'decisions'] },
+  { id: 'overview', label: 'Overview', short: 'Home', items: ['overview', 'settings'] },
+  { id: 'guests', label: 'Guests', short: 'Guests', items: ['guests', 'rsvp', 'events', 'announcements', 'privacy'] },
+  { id: 'media', label: 'Media & Wall', short: 'Media', items: ['photos', 'memories', 'wall', 'games'] },
+  { id: 'money', label: 'Money & Gifts', short: 'Money', items: ['budget', 'quotes', 'payments', 'vendors', 'gifts'] },
+  { id: 'intake', label: 'Intake & Tasks', short: 'Tasks', items: ['intake', 'tasks', 'decisions'] },
 ];
 
 export function areaItems(area: HqArea): readonly HqNavItem[] {

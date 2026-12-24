@@ -11,7 +11,7 @@ export function HqRoot() {
     <SessionProvider>
       <div data-theme="hq" className="min-h-dvh bg-bg font-sans text-fg">
         <Outlet />
-        <UpdatePrompt className="right-3 bottom-3" />
+        <UpdatePrompt className="right-3 bottom-20 md:bottom-3" />
       </div>
     </SessionProvider>
   );

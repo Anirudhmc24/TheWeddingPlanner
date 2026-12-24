@@ -113,6 +113,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A phone gets readable text and fingertip-sized controls; the dense cockpit stays for a desktop. */
+@media (max-width: 767px) {
+  [data-theme="hq"] {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+}
+@media (pointer: coarse) {
+  [data-theme="hq"] :where(button:not([data-photo]), select, input:not([type="checkbox"], [type="radio"], [type="file"]), textarea) {
+    min-height: 2.5rem;
+  }
+}
+
 [data-theme="tv"] {
   --wh-bg: #120d0a;
   --wh-panel: #1e1612;
