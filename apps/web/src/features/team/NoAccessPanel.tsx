@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusPanel } from '@/app/ui/StatusPanel';
 import { hqButtonPrimary, hqButtonQuiet } from '@/app/ui/styles';
 import { errorMessage, useAsync } from '@/lib/useAsync';
 import { signOutHq } from '@/features/auth/queries';
+import { consumeRequestIntent } from '@/features/auth/lib/request-intent';
 import { fetchMyAccessRequest, requestAccess, type AccessStatus } from './queries';
 
 const WORDS: Record<AccessStatus, { title: string; body: string }> = {
@@ -31,6 +32,14 @@ export function NoAccessPanel({ userId, email }: { userId: string; email: string
       setPending(false);
     }
   }
+
+  // They chose "Request access" on the login page: send it for them, once, if they haven't asked before.
+  const intentHandled = useRef(false);
+  useEffect(() => {
+    if (intentHandled.current || mine.loading || mine.error !== null) return;
+    intentHandled.current = true;
+    if (consumeRequestIntent(window.sessionStorage) && mine.data === null) void ask();
+  }, [mine.loading, mine.error, mine.data]);
 
   const words = status ? WORDS[status] : null;
   return (

@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useSearchParams } from 'react-router';
 import { paths, safeNext } from '@/app/paths';
 import { hqButtonPrimary, hqButtonQuiet, hqInput } from '@/app/ui/styles';
+import { markRequestIntent } from './lib/request-intent';
 import { useHqSession } from './SessionProvider';
 import { sendEmailOtp, signInWithGoogle, signOutHq, verifyEmailCode } from './queries';
 
 type Step = 'start' | 'code';
+type Mode = 'signin' | 'request';
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
@@ -15,6 +17,7 @@ export function LoginPage() {
   const { status, isAnonymous } = useHqSession();
   const [search] = useSearchParams();
   const next = safeNext(search.get('next'));
+  const [mode, setMode] = useState<Mode>(search.get('request') === '1' ? 'request' : 'signin');
   const [step, setStep] = useState<Step>('start');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -47,10 +50,16 @@ export function LoginPage() {
     }
   }
 
+  // Someone asking for access leaves a note, so the request is sent for them once their email is confirmed.
+  function noteIntent() {
+    if (mode === 'request') markRequestIntent(window.sessionStorage);
+  }
+
   async function onSendLink(event: FormEvent) {
     event.preventDefault();
     const address = email.trim();
     if (!address) return;
+    noteIntent();
     if (await run(() => sendEmailOtp(address, next ?? undefined))) setStep('code');
   }
 
@@ -79,8 +88,30 @@ export function LoginPage() {
           </div>
         </div>
       <main className="p-5 md:py-8">
-        <h2 className="text-base font-semibold">Sign in</h2>
-        <p className="mt-0.5 text-muted">Sign in to the planning cockpit.</p>
+        <div role="group" aria-label="What would you like to do?" className="grid grid-cols-2 gap-1 rounded-control bg-well p-1">
+          {(['signin', 'request'] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              aria-pressed={mode === choice}
+              className={`rounded-control px-3 py-1.5 font-medium ${mode === choice ? 'bg-panel text-fg shadow-card' : 'text-muted'}`}
+              onClick={() => {
+                setMode(choice);
+                setStep('start');
+                setCode('');
+                setError(null);
+              }}
+            >
+              {choice === 'signin' ? 'Sign in' : 'Request access'}
+            </button>
+          ))}
+        </div>
+        <h2 className="mt-4 text-base font-semibold">{mode === 'signin' ? 'Welcome back' : 'Ask to join the team'}</h2>
+        <p className="mt-0.5 text-muted">
+          {mode === 'signin'
+            ? 'Team members sign in with their email or Google.'
+            : 'Confirm your email below, and your request goes to the owner. You can use Wedding HQ once they approve it.'}
+        </p>
 
         {error || urlError ? (
           <p role="alert" className="mt-3 rounded-card border border-line bg-bg px-2 py-1 text-danger">
@@ -92,7 +123,10 @@ export function LoginPage() {
           type="button"
           className={`${hqButtonQuiet} mt-4 w-full`}
           disabled={busy}
-          onClick={() => void run(() => signInWithGoogle(next ?? undefined))}
+          onClick={() => {
+            noteIntent();
+            void run(() => signInWithGoogle(next ?? undefined));
+          }}
         >
           Continue with Google
         </button>
@@ -119,7 +153,7 @@ export function LoginPage() {
               />
             </label>
             <button type="submit" className={`${hqButtonPrimary} w-full`} disabled={busy || !email.trim()}>
-              Email me a sign-in link
+              {mode === 'signin' ? 'Email me a sign-in link' : 'Email me a code to request access'}
             </button>
           </form>
         ) : (
@@ -142,7 +176,7 @@ export function LoginPage() {
               />
             </label>
             <button type="submit" className={`${hqButtonPrimary} w-full`} disabled={busy || !code.trim()}>
-              Verify and sign in
+              {mode === 'signin' ? 'Verify and sign in' : 'Verify and send my request'}
             </button>
             <button
               type="button"

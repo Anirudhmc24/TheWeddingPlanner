@@ -98,4 +98,47 @@ test.describe('team access requests (mocked Supabase, strict network guard)', ()
     expect(removed).toBe('u-staff');
     await expect(page.getByText('staff@example.test', { exact: true })).toHaveCount(0);
   });
+
+  test('the login page offers both sign in and request access, in plain words', async ({ page, api }) => {
+    installMock(api, hqDb(OWNER, { org: 'owner', project: null }), OWNER);
+    await page.goto('/hq/login');
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Request access' }).click();
+    await expect(page.getByRole('heading', { name: 'Ask to join the team' })).toBeVisible();
+    await expect(page.getByText('your request goes to the owner')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Email me a code to request access' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Email me a sign-in link' })).toHaveCount(0);
+
+    await page.goto('/hq/login?request=1');                      // a shared link can open straight on it
+    await expect(page.getByRole('heading', { name: 'Ask to join the team' })).toBeVisible();
+  });
+
+  test('someone who chose Request access has it sent for them once signed in', async ({ page, api }) => {
+    const db = hqDb(NEWCOMER, { org: null, project: null });
+    db.tables['access_requests'] = [];
+    db.rpc['request_access'] = () => {
+      db.tables['access_requests']?.push({ id: 'r1', org_id: ORG, user_id: NEWCOMER.id, email: NEWCOMER.email, status: 'pending', requested_at: '2026-12-24T10:00:00Z' });
+      return 'pending';
+    };
+    installMock(api, db, NEWCOMER);
+    await seedSession(page, 'hq', NEWCOMER);
+    await page.addInitScript(() => window.sessionStorage.setItem('wh-request-access', String(Date.now())));
+
+    await page.goto('/hq');
+    await expect(page.getByRole('heading', { name: 'Request sent' })).toBeVisible();
+    expect(db.log.filter((l) => l === 'RPC request_access')).toHaveLength(1);
+  });
+
+  test('someone who only signed in is asked, not auto-requested', async ({ page, api }) => {
+    const db = hqDb(NEWCOMER, { org: null, project: null });
+    db.tables['access_requests'] = [];
+    db.rpc['request_access'] = () => 'pending';
+    installMock(api, db, NEWCOMER);
+    await seedSession(page, 'hq', NEWCOMER);
+    await page.goto('/hq');
+    await expect(page.getByRole('button', { name: 'Ask the owner for access' })).toBeVisible();
+    expect(db.log).not.toContain('RPC request_access');
+  });
 });

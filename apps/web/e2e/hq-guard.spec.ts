@@ -4,7 +4,7 @@ test.describe('HQ without a session', () => {
   test('/hq sends a signed-out visitor to the login page without calling the API', async ({ page, api }) => {
     await page.goto('/hq');
     await expect(page).toHaveURL(/\/hq\/login/);
-    await expect(page.getByText('Sign in to the planning cockpit.')).toBeVisible();
+    await expect(page.getByText('Team members sign in with their email or Google.')).toBeVisible();
     expect(api.calls).toEqual([]);
   });
 
