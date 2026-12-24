@@ -3266,5 +3266,96 @@ ok(pledgesBefore === 0, 'no gift pledge existed before Phase 11 fixtures');
   await db.exec('reset enable_seqscan');
 }
 
+// Team access requests (039): ask to join, the owner decides and picks the role
+{
+  const REQ1 = '10000000-0000-4000-8000-0000000000b1';
+  const REQ2 = '10000000-0000-4000-8000-0000000000b2';
+  const REQ3 = '10000000-0000-4000-8000-0000000000b3';
+  await db.query(`insert into auth.users (id, email) values ($1, 'new.planner@example.com'), ($2, 'cousin@example.com'), ($3, 'declined@example.com')`, [REQ1, REQ2, REQ3]);
+  const ask = `select public.request_access() s`;
+
+  // who may ask
+  await as(STRANGER, true, async () => { ok(await failsWith('42501', ask), '039: an anonymous session (guest or TV) cannot request access'); });
+  await as(CLIENT, false, async () => {
+    ok((await db.query(ask)).rows[0].s === 'member', '039: someone already on the team gets "member", not a request');
+  });
+  ok(await count(`select count(*) n from access_requests where user_id = $1`, [CLIENT]) === 0, '039: a member leaves no request row');
+
+  await as(REQ1, false, async () => {
+    ok((await db.query(ask)).rows[0].s === 'pending', '039: a signed-in outsider is recorded as pending');
+    await db.query(ask);
+    ok(await count(`select count(*) n from access_requests where user_id = $1`, [REQ1]) === 1, '039: asking twice keeps one request');
+    ok(await count(`select count(*) n from organization_members where user_id = $1`, [REQ1]) === 0, '039: asking grants nothing');
+    ok(await count(`select count(*) n from access_requests`) === 1, '039: a requester sees only their own request');
+    ok(await fails(`insert into access_requests (org_id, user_id, email, status) values ($1, $2, 'x@example.com', 'approved')`, [ORG, REQ1]), '039: a client cannot insert a request row');
+    ok(await fails(`update access_requests set status = 'approved'`), '039: a requester cannot approve themselves by update');
+    ok(await failsWith('42501', `select public.decide_access_request(id, true, 'org', 'staff') from access_requests`), '039: a requester cannot approve themselves');
+  });
+  ok((await db.query(`select email from access_requests where user_id = $1`, [REQ1])).rows[0].email === 'new.planner@example.com', '039: the email comes from the account, not from the caller');
+  await as(REQ2, false, async () => { await db.query(ask); });
+  await as(REQ3, false, async () => { await db.query(ask); });
+
+  const reqId = async (uid) => (await db.query(`select id from access_requests where user_id = $1`, [uid])).rows[0].id;
+  const [r1, r2, r3] = [await reqId(REQ1), await reqId(REQ2), await reqId(REQ3)];
+
+  // who may read the queue
+  await as(OWNER, false, async () => { ok(await count(`select count(*) n from access_requests where status = 'pending'`) === 3, '039: the owner sees every pending request'); });
+  await as(PLANNER, false, async () => { ok(await count(`select count(*) n from access_requests`) === 0, '039: a planner does not see the queue'); });
+  await as(CLIENT, false, async () => { ok(await count(`select count(*) n from access_requests`) === 0, '039: a client admin does not see the queue'); });
+  await as(ROGUE, true, async () => { ok(await count(`select count(*) n from access_requests`) === 0, '039: an anonymous "owner" does not see the queue'); });
+
+  // who may decide
+  for (const [who, uid, anon] of [['planner', PLANNER, false], ['staff', STAFF, false], ['client admin', CLIENT, false], ['anonymous "owner"', ROGUE, true]]) {
+    await as(uid, anon, async () => { ok(await failsWith('42501', `select public.decide_access_request($1, true, 'org', 'staff')`, [r1]), `039: ${who} cannot decide a request`); });
+  }
+  ok(await count(`select count(*) n from organization_members where user_id = $1`, [REQ1]) === 0, '039: no refused decision granted anything');
+
+  // what the owner may grant
+  await as(OWNER, false, async () => {
+    ok(await failsWith('22023', `select public.decide_access_request($1, true, 'org', 'owner')`, [r1]), '039: owner cannot be granted through a request');
+    ok(await failsWith('22023', `select public.decide_access_request($1, true, 'org', 'viewer')`, [r1]), '039: a project role cannot be granted at org scope');
+    ok(await failsWith('22023', `select public.decide_access_request($1, true, 'project', 'planner')`, [r1]), '039: an org role cannot be granted at project scope');
+    ok(await failsWith('22023', `select public.decide_access_request($1, true)`, [r1]), '039: approving needs a role');
+    ok(await count(`select count(*) n from access_requests where status = 'pending'`) === 3, '039: refused decisions leave the requests pending');
+
+    await db.query(`select public.decide_access_request($1, true, 'org', 'staff')`, [r1]);
+    await db.query(`select public.decide_access_request($1, true, 'project', 'viewer')`, [r2]);
+    await db.query(`select public.decide_access_request($1, false)`, [r3]);
+    ok(await failsWith('22023', `select public.decide_access_request($1, true, 'org', 'staff')`, [r1]), '039: an approved request cannot be approved again');
+  });
+  ok((await db.query(`select role::text r from organization_members where user_id = $1`, [REQ1])).rows[0]?.r === 'staff', '039: approval at org scope adds the chosen org role');
+  ok((await db.query(`select role::text r from project_members where user_id = $1 and project_id = $2`, [REQ2, P])).rows[0]?.r === 'viewer', '039: approval at project scope adds the chosen role on the primary project');
+  ok(await count(`select count(*) n from organization_members where user_id in ($1, $2)`, [REQ2, REQ3]) === 0, '039: a project role does not add org membership');
+  ok(await count(`select count(*) n from project_members where user_id = $1`, [REQ3]) + await count(`select count(*) n from organization_members where user_id = $1`, [REQ3]) === 0, '039: declining grants nothing');
+  ok((await db.query(`select status, decided_by, decided_role from access_requests where id = $1`, [r1])).rows[0].decided_by === OWNER, '039: the decision records who made it');
+
+  // what approval opens, and what it never opens
+  await as(REQ1, false, async () => { ok(await count(`select count(*) n from quotations`) >= 1, '039: an approved staff member reads the quotations'); });
+  await as(REQ2, false, async () => {
+    ok(await count(`select count(*) n from quotations`) >= 1, '039: an approved viewer reads the quotations');
+    ok(await count(`select count(*) n from quotation_costs`) === 0, '039: an approved viewer never reads vendor costs');
+    ok((await db.query(ask)).rows[0].s === 'member', '039: an approved person asking again is just a member');
+  });
+  await as(REQ3, false, async () => {
+    ok((await db.query(`select status from access_requests`)).rows[0].status === 'rejected', '039: a declined person can see the answer');
+    ok((await db.query(ask)).rows[0].s === 'rejected', '039: asking again after a decline stays declined');
+    ok(await count(`select count(*) n from quotations`) === 0, '039: a declined person still reads nothing');
+  });
+  await as(OWNER, false, async () => {
+    await db.query(`select public.decide_access_request($1, true, 'org', 'planner')`, [r3]);
+  });
+  ok((await db.query(`select role::text r from organization_members where user_id = $1`, [REQ3])).rows[0]?.r === 'planner', '039: the owner can change their mind about a declined request');
+
+  // hygiene
+  ok((await db.query(`select has_function_privilege('anon', 'public.request_access()', 'execute') a, has_function_privilege('anon', 'public.decide_access_request(uuid, boolean, text, text)', 'execute') b,
+    has_table_privilege('anon', 'public.access_requests', 'select') c`)).rows[0].a === false, '039: anon cannot run request_access');
+  const hyg = (await db.query(`select has_function_privilege('anon', 'public.decide_access_request(uuid, boolean, text, text)', 'execute') b, has_table_privilege('anon', 'public.access_requests', 'select') c,
+    has_table_privilege('authenticated', 'public.access_requests', 'insert') i, has_table_privilege('authenticated', 'public.access_requests', 'update') u`)).rows[0];
+  ok(!hyg.b && !hyg.c && !hyg.i && !hyg.u, '039: anon has no access and authenticated can only read the table');
+  const loose = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in ('request_access', 'decide_access_request') and not coalesce(p.proconfig @> array['search_path=""'], false)`)).rows;
+  ok(loose.length === 0, '039: both functions pin search_path to empty');
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nALL PASSED');
 process.exit(failures ? 1 : 0);

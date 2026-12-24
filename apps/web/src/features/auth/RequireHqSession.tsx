@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router';
 import { paths } from '@/app/paths';
 import { StatusPanel } from '@/app/ui/StatusPanel';
 import { hqButtonQuiet } from '@/app/ui/styles';
+import { NoAccessPanel } from '@/features/team/NoAccessPanel';
 import { decideHqAccess } from './lib/hq-access';
 import { fetchMyMemberships, signOutHq, type Memberships } from './queries';
 import { useHqSession } from './SessionProvider';
@@ -91,19 +92,7 @@ export function RequireHqSession() {
         <Navigate to={paths.hqLogin(`${location.pathname}${location.search}${location.hash}`)} replace />
       );
     case 'no-access':
-      return (
-        <StatusPanel
-          title="This account isn't on the wedding team"
-          actions={
-            <button type="button" className={hqButtonQuiet} onClick={() => void signOutHq()}>
-              Sign out
-            </button>
-          }
-        >
-          {user?.email ?? 'This account'} has no access to Wedding HQ. Ask the owner to add you, or sign in with a
-          different account.
-        </StatusPanel>
-      );
+      return userId ? <NoAccessPanel userId={userId} email={user?.email ?? null} /> : <StatusPanel title="Signing you in…" />;
     case 'ok':
       if (!memberships || !userId) return <StatusPanel title="Signing you in…" />;
       return (

@@ -1,6 +1,6 @@
 /** What the Overview tells the signed-in person to do, most urgent first. */
 
-export type StepSection = 'payments' | 'tasks' | 'intake' | 'photos' | 'events' | 'guests' | 'budget';
+export type StepSection = 'settings' | 'payments' | 'tasks' | 'intake' | 'photos' | 'events' | 'guests' | 'budget';
 
 /** `null` means not loaded (or not visible to this role), so nothing is claimed about it. */
 export interface StepFacts {
@@ -8,6 +8,7 @@ export interface StepFacts {
   paymentsDueSoon: number | null;
   tasksOverdue: number | null;
   intakeWaiting: number | null;
+  accessRequests: number | null;
   photosWaiting: number | null;
   events: number | null;
   guests: number | null;
@@ -30,6 +31,11 @@ export function nextSteps(facts: StepFacts, canEdit: boolean): NextStep[] {
     if (count) steps.push(step(count));
   };
 
+  add(facts.accessRequests, (n) => ({
+    section: 'settings', tone: 'warn', action: 'Review requests',
+    title: many(n, 'person is asking to join the team', 'people are asking to join the team'),
+    detail: 'Choose what each can see, or decline.',
+  }));
   add(facts.paymentsOverdue, (n) => ({
     section: 'payments', tone: 'danger', action: 'Open payments',
     title: many(n, 'payment is overdue', 'payments are overdue'),

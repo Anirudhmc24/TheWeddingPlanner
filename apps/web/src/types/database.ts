@@ -14,6 +14,51 @@ export type Database = {
   }
   public: {
     Tables: {
+      access_requests: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          decided_role: string | null
+          email: string
+          id: string
+          org_id: string
+          requested_at: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_role?: string | null
+          email: string
+          id?: string
+          org_id: string
+          requested_at?: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decided_role?: string | null
+          email?: string
+          id?: string
+          org_id?: string
+          requested_at?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "access_requests_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       announcement_push_dispatches: {
         Row: {
           announcement_id: string
@@ -3414,6 +3459,15 @@ export type Database = {
         }[]
       }
       close_game_question: { Args: { p_question: string }; Returns: undefined }
+      decide_access_request: {
+        Args: {
+          p_approve: boolean
+          p_request: string
+          p_role?: string
+          p_scope?: string
+        }
+        Returns: undefined
+      }
       delete_push_subscription: {
         Args: { p_endpoint: string }
         Returns: undefined
@@ -3642,6 +3696,7 @@ export type Database = {
         Args: { p_intake: string; p_reason?: string }
         Returns: undefined
       }
+      request_access: { Args: Record<PropertyKey, never>; Returns: string }
       retention_due: {
         Args: { p_limit?: number }
         Returns: {

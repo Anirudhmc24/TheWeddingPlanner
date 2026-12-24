@@ -7,6 +7,7 @@ import { loadBudget } from '@/features/budget/queries';
 import { loadGuestBook } from '@/features/hq-guests/queries';
 import { listIntake } from '@/features/intake/queries';
 import { fetchCounts } from '@/features/photos/queries';
+import { listPendingAccessRequests } from '@/features/team/queries';
 import { rollupBudget } from '@/features/budget/lib/rollup';
 import { dueSoon, dueState } from '@/features/payments/lib/progress';
 import { listScheduleProgress } from '@/features/payments/queries';
@@ -81,13 +82,17 @@ export function OverviewPage() {
   // Vendor messages belong to the agency; a client role has no intake to check.
   const intake = useAsync(async () => (role.kind === 'internal' ? listIntake(project.org_id) : []), [project.org_id, role.kind]);
 
-  const checks = [progress, tasks, budget, headcount, guestBook, photoCounts, intake];
+  // Only the owner can read other people's requests, so only the owner asks.
+  const joiners = useAsync(role.role === 'owner' ? () => listPendingAccessRequests(project.org_id) : null, [project.org_id, role.role]);
+
+  const checks = [progress, tasks, budget, headcount, guestBook, photoCounts, intake, joiners];
   const steps = nextSteps(
     {
       paymentsOverdue: progress.data ? progress.data.filter((r) => dueState(r, today) === 'overdue').length : null,
       paymentsDueSoon: progress.data ? progress.data.filter((r) => dueState(r, today) === 'due-soon').length : null,
       tasksOverdue: tasks.data ? tasks.data.filter((t) => isOverdue(t, today)).length : null,
       intakeWaiting: intake.data ? intake.data.filter((i) => i.status === 'pending' || i.status === 'extracted' || i.status === 'failed').length : null,
+      accessRequests: joiners.data ? joiners.data.length : null,
       photosWaiting: photoCounts.data ? photoCounts.data.filter((c) => c.review_status === 'pending').reduce((n, c) => n + c.photos, 0) : null,
       events: headcount.data ? headcount.data.length : null,
       guests: guestBook.data ? guestBook.data.guests.length : null,

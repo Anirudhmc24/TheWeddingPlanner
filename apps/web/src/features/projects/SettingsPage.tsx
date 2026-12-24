@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { hqButtonPrimary, hqInput } from '@/app/ui/styles';
 import { BRAND_LIMITS, parseBrandConfig, type BrandConfig } from '@/lib/brand';
+import { AccessRequests } from '@/features/team/AccessRequests';
 import { useHqProject } from './HqProjectContext';
 import { toSettingsPatch, validateSettings, type SettingsForm } from './lib/settings';
 import { listProjectMembers, updateProjectSettings, type ProjectMembers } from './queries';
@@ -205,6 +206,8 @@ export function SettingsPage() {
       </form>
 
       <WallSettings />
+
+      {role.role === 'owner' ? <AccessRequests orgId={orgId} /> : null}
 
       <Section title="Members">
         {membersError ? (

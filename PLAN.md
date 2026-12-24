@@ -165,6 +165,7 @@ Why: a guest session needs a personal invite link, so someone not on the list co
 - [ ] Minor follow-up: designed empty states are on Overview, Guests and Vendors only.
 - [ ] Minor follow-up: couple photo on the invite hero. `brand_config` has no field for it; decide the storage path first.
 - [ ] Minor follow-up: invite LCP (3.3 s) is the install banner's text; improving it means changing when or where the banner shows.
+- [x] Team access requests (2026-12-24): migration 039 applied to production, owner approves people in Settings, Overview to-do, pglite + pgTAP cases. pgTAP Docker run pending.
 - **Gate:** all of the above green on production URLs.
 
 ## Phase 13 — Android APK Packaging (Capacitor 9)
